@@ -1332,6 +1332,10 @@ struct Settings {
     convert_keep_lyrics: bool,
     convert_output_dir: String,
     repair_upgrade_audio: bool,
+    /// Repair overwrite mode: finalize in the original file's directory, then
+    /// replace the original file and restore its name.  The output folder
+    /// setting is ignored for repair while this is enabled.
+    repair_overwrite_original: bool,
     repair_quality: String,
 }
 
@@ -1374,6 +1378,7 @@ impl Default for Settings {
             convert_keep_lyrics: true,
             convert_output_dir: String::new(),
             repair_upgrade_audio: false,
+            repair_overwrite_original: false,
             repair_quality: "default".into(),
         }
     }
@@ -1476,6 +1481,7 @@ fn load_settings() -> Settings {
                 if !o.contains_key("convert_keep_lyrics") { o.insert("convert_keep_lyrics".into(), json!(true)); changed = true; }
                 if !o.contains_key("convert_output_dir") { o.insert("convert_output_dir".into(), json!("")); changed = true; }
                 if !o.contains_key("repair_upgrade_audio") { o.insert("repair_upgrade_audio".into(), json!(false)); changed = true; }
+                if !o.contains_key("repair_overwrite_original") { o.insert("repair_overwrite_original".into(), json!(false)); changed = true; }
                 if !o.contains_key("repair_quality") { o.insert("repair_quality".into(), json!("default")); changed = true; }
                 // One-time migration: existing saved language choices switch to
                 // automatic Windows display-language adaptation.
@@ -4494,9 +4500,56 @@ const AUDIO_FILE_EXTS: &[&str] = &[
     "mp3", "flac", "m4a", "mp4", "aac", "ogg", "opus", "wav", "wma", "ape", "wv", "aiff", "aif", "av3a", "mka",
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SongPlatform { NetEase, Qq }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SongRef {
+    platform: SongPlatform,
+    netease_id: i64,
+    qq_mid: String,
+}
+
+impl SongRef {
+    fn netease(id: i64) -> Self { Self { platform: SongPlatform::NetEase, netease_id: id, qq_mid: String::new() } }
+    fn qq(mid: &str) -> Self { Self { platform: SongPlatform::Qq, netease_id: 0, qq_mid: mid.to_string() } }
+    fn comment(&self) -> String {
+        match self.platform {
+            SongPlatform::NetEase => tagger::netease_id_comment(self.netease_id),
+            SongPlatform::Qq => tagger::qq_id_comment(&self.qq_mid),
+        }
+    }
+    fn platform_str(&self) -> &'static str {
+        match self.platform { SongPlatform::NetEase => "netease", SongPlatform::Qq => "qq" }
+    }
+    fn platform_label(&self) -> &'static str {
+        match self.platform { SongPlatform::NetEase => "网易云音乐", SongPlatform::Qq => "QQ 音乐" }
+    }
+}
+
+/// Parse the QQ Music song mid written by "补全歌曲ID" (`MusicHub QQ ID: <mid>`).
+fn parse_qq_song_mid(comment: &str) -> Option<String> {
+    let raw = comment.trim();
+    let after = raw.strip_prefix(tagger::QQ_ID_COMMENT_PREFIX)?;
+    let token = after
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '，' | '；' | '。'))
+        .next()
+        .unwrap_or("")
+        .trim()
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    if token.len() >= 6 && token.len() <= 32 && token.chars().all(|c| c.is_ascii_alphanumeric()) {
+        Some(token.to_string())
+    } else {
+        None
+    }
+}
+
 fn parse_netease_song_id(comment: &str) -> Option<i64> {
     let raw = comment.trim();
     if raw.is_empty() { return None; }
+    // A QQ Music id comment must never be mistaken for a NetEase id just
+    // because the song mid happens to contain a long run of digits.
+    if raw.starts_with(tagger::QQ_ID_COMMENT_PREFIX) { return None; }
     let after = raw.strip_prefix(tagger::NETEASE_ID_COMMENT_PREFIX).unwrap_or(raw);
     for part in after.split(|c: char| !c.is_ascii_digit()) {
         if part.len() >= 5 && part.len() <= 18 {
@@ -4506,6 +4559,12 @@ fn parse_netease_song_id(comment: &str) -> Option<i64> {
         }
     }
     None
+}
+
+/// Resolve the platform song id stored in a file's Comment tag.
+fn song_ref_from_comment(comment: &str) -> Option<SongRef> {
+    if let Some(mid) = parse_qq_song_mid(comment) { return Some(SongRef::qq(&mid)); }
+    parse_netease_song_id(comment).map(SongRef::netease)
 }
 
 /// Show the modern Windows Explorer-style multi-select audio file dialog.
@@ -4619,11 +4678,27 @@ fn probe_audio_file_sync(path: &str) -> Result<Value, String> {
     let info = media::probe(&ffmpeg, &p)?;
     let comment = tagger::read_comment(&p).unwrap_or_default();
     let netease_id = parse_netease_song_id(&comment);
+    let qq_mid = parse_qq_song_mid(&comment).unwrap_or_default();
     let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let extracted = tagger::read_tags(&p).ok();
+    let tag_title = extracted.as_ref().map(|t| t.meta.title.trim().to_string()).unwrap_or_default();
+    let tag_artist = extracted.as_ref().map(|t| t.meta.artist.trim().to_string()).unwrap_or_default();
+    let tag_album = extracted.as_ref().map(|t| t.meta.album.trim().to_string()).unwrap_or_default();
+    let display_title = if tag_title.is_empty() {
+        p.file_stem().and_then(|s| s.to_str()).unwrap_or("").trim().to_string()
+    } else {
+        tag_title.clone()
+    };
+    let song_source = if netease_id.is_some() { "netease" } else if !qq_mid.is_empty() { "qq" } else { "" };
     Ok(json!({
         "path": p.to_string_lossy(),
         "file_name": p.file_name().and_then(|s| s.to_str()).unwrap_or(""),
         "ext": ext,
+        "title": display_title,
+        "tag_title": tag_title,
+        "artist": tag_artist,
+        "album": tag_album,
+        "song_source": song_source,
         "container": info.container,
         "codec": info.codec,
         "profile": info.profile,
@@ -4636,6 +4711,7 @@ fn probe_audio_file_sync(path: &str) -> Result<Value, String> {
         "lossless": info.is_lossless_codec(),
         "comment": comment,
         "netease_id": netease_id,
+        "qq_mid": qq_mid,
     }))
 }
 
@@ -4751,30 +4827,248 @@ async fn convert_audio_file(path: String, options: Value) -> Result<Value, Strin
         .map_err(|e| format!("转码线程异常: {e}"))?
 }
 
+fn audio_title_artist_for_search(path: &Path) -> (String, String) {
+    match tagger::read_tags(path) {
+        Ok(t) => {
+            let mut title = t.meta.title.trim().to_string();
+            let artist = t.meta.artist.trim().to_string();
+            if title.is_empty() {
+                title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").trim().to_string();
+            }
+            (title, artist)
+        }
+        Err(_) => (path.file_stem().and_then(|s| s.to_str()).unwrap_or("").trim().to_string(), String::new()),
+    }
+}
+
+/// Pick a search result whose song name is exactly identical to the local
+/// title (after trimming surrounding whitespace).  When several results share
+/// that exact name, the one whose artist best matches the local artist tag
+/// wins; ties keep the platform's own relevance order.
+fn pick_exact_title_match<'a>(results: &'a [Value], title: &str, artist_hint: &str) -> Option<&'a Value> {
+    let want = title.trim();
+    if want.is_empty() { return None; }
+    let hint = artist_hint.trim().to_lowercase();
+    let mut best: Option<(&Value, i64)> = None;
+    for song in results {
+        let name = song["name"].as_str().unwrap_or("").trim();
+        if name != want { continue; }
+        let mut score = 0i64;
+        if !hint.is_empty() {
+            let a = song["artist"].as_str().unwrap_or("").to_lowercase();
+            if !a.is_empty() {
+                if a == hint { score += 4; }
+                else if a.contains(&hint) || hint.contains(&a) { score += 2; }
+            }
+        }
+        if best.map(|(_, s)| score > s).unwrap_or(true) {
+            best = Some((song, score));
+        }
+    }
+    best.map(|(song, _)| song)
+}
+
+struct ExactSongMatch {
+    platform: SongPlatform,
+    song_id: i64,
+    qq_mid: String,
+    name: String,
+    artist: String,
+    comment: String,
+}
+
+/// Search for a song whose name exactly matches the local title.
+/// NetEase Cloud Music is always searched first; when it has no exact-name
+/// match, QQ Music is searched next.  If neither platform has an exact-name
+/// match (or QQ Music is not logged in), the operation stops with a message
+/// explaining why.
+async fn find_exact_song_by_title(state: &AppState, title: &str, artist_hint: &str) -> Result<ExactSongMatch, String> {
+    let keyword = title.trim();
+    if keyword.is_empty() { return Err("无法读取歌曲名称，无法搜索匹配歌曲".into()); }
+    let mut reasons: Vec<String> = Vec::new();
+    let cookie = cookie_of(state);
+    // 1) NetEase Cloud Music first.
+    match netease::search(&state.client, keyword, 30, &cookie).await {
+        Ok(results) => {
+            if let Some(m) = pick_exact_title_match(&results, keyword, artist_hint) {
+                if let Some(id) = m["id"].as_i64().filter(|v| *v > 0) {
+                    return Ok(ExactSongMatch {
+                        platform: SongPlatform::NetEase,
+                        song_id: id,
+                        qq_mid: String::new(),
+                        name: m["name"].as_str().unwrap_or(keyword).to_string(),
+                        artist: m["artist"].as_str().unwrap_or("").to_string(),
+                        comment: tagger::netease_id_comment(id),
+                    });
+                }
+                reasons.push("网易云音乐匹配结果缺少歌曲 ID".to_string());
+            } else {
+                reasons.push("网易云音乐没有名称完全一致的结果".to_string());
+            }
+        }
+        Err(e) => reasons.push(format!("网易云音乐搜索失败（{e}）")),
+    }
+    // 2) Fall back to QQ Music.
+    let qq_cred = state.qq.lock().unwrap().clone();
+    match qq_cred {
+        None => reasons.push("QQ 音乐未登录，无法在 QQ 音乐搜索".to_string()),
+        Some(cred) => match qqmusic::search(&state.client, &cred, keyword, 30).await {
+            Ok(results) => {
+                if let Some(m) = pick_exact_title_match(&results, keyword, artist_hint) {
+                    let mid = m["mid"].as_str().unwrap_or("").trim().to_string();
+                    if mid.is_empty() {
+                        reasons.push("QQ 音乐匹配结果缺少歌曲 ID".to_string());
+                    } else {
+                        return Ok(ExactSongMatch {
+                            platform: SongPlatform::Qq,
+                            song_id: m["id"].as_i64().unwrap_or(0),
+                            qq_mid: mid.clone(),
+                            name: m["name"].as_str().unwrap_or(keyword).to_string(),
+                            artist: m["artist"].as_str().unwrap_or("").to_string(),
+                            comment: tagger::qq_id_comment(&mid),
+                        });
+                    }
+                } else {
+                    reasons.push("QQ 音乐没有名称完全一致的结果".to_string());
+                }
+            }
+            Err(e) => reasons.push(format!("QQ 音乐搜索失败（{e}）")),
+        },
+    }
+    Err(format!("未找到名称完全一致的歌曲「{keyword}」，已停止处理（{}）", reasons.join("；")))
+}
+
+/// "补全歌曲ID": keep an existing id; otherwise search by song name (NetEase
+/// first, then QQ Music, exact name only) and write the matched id into the
+/// existing file's Comment tag.  Metadata-only: the audio stream, all other
+/// tags, the file name and the file location are untouched.
+#[tauri::command]
+async fn fill_audio_id(state: State<'_, AppState>, path: String) -> Result<Value, String> {
+    let src = PathBuf::from(path.trim());
+    if !src.is_file() { return Err("文件不存在或不可访问".into()); }
+    let comment = tagger::read_comment(&src).unwrap_or_default();
+    if let Some(existing) = song_ref_from_comment(&comment) {
+        return Ok(json!({
+            "updated": false, "already": true,
+            "source": existing.platform_str(), "song_platform": existing.platform_label(),
+            "song_id": existing.netease_id, "qq_mid": existing.qq_mid,
+            "comment": existing.comment(), "path": src.to_string_lossy(), "match_method": "comment",
+        }));
+    }
+    let (title_hint, artist_hint) = audio_title_artist_for_search(&src);
+    let matched = find_exact_song_by_title(&state, &title_hint, &artist_hint).await?;
+    tagger::write_comment_only(&src, &matched.comment).map_err(|e| format!("写入歌曲 ID 备注失败: {e}"))?;
+    let check = tagger::read_comment(&src).unwrap_or_default();
+    if check.trim() != matched.comment.trim() {
+        return Err("写入歌曲 ID 备注后校验失败".into());
+    }
+    let song_ref = SongRef { platform: matched.platform.clone(), netease_id: matched.song_id, qq_mid: matched.qq_mid.clone() };
+    Ok(json!({
+        "updated": true, "already": false,
+        "source": song_ref.platform_str(), "song_platform": song_ref.platform_label(),
+        "song_id": matched.song_id, "qq_mid": matched.qq_mid,
+        "comment": matched.comment, "path": src.to_string_lossy(), "match_method": "title",
+        "matched_title": matched.name, "matched_artist": matched.artist, "original_title": title_hint,
+    }))
+}
+
+fn qq_quality_for_repair(ne_quality: &str) -> &'static str {
+    match ne_quality {
+        "standard" => "M500",
+        "exhigh" => "M800",
+        "lossless" => "F000",
+        "hires" | "jyeffect" | "jymaster" => "AI00",
+        _ => "default",
+    }
+}
+
+#[derive(Clone)]
+enum RepairUrlRefresh {
+    NetEase { client: reqwest::Client, cookie: String, song_id: i64, quality: String },
+    Qq { client: reqwest::Client, cred: qqmusic::QqCred, mid: String, media_mid: String, quality: String, raw: Value },
+}
+
+struct RepairResolved {
+    meta: tagger::SongMeta,
+    url: String,
+    api_size: Option<u64>,
+    actual_quality: String,
+    original_label: String,
+    ext: String,
+    lyric_text: String,
+    cover: Option<Vec<u8>>,
+    refresh: RepairUrlRefresh,
+    referer: &'static str,
+    strict_size: bool,
+    reject_ct: bool,
+}
+
+/// Publish the freshly finalized file over the original file.
+/// The new file already lives in the same directory as the original: the
+/// original is moved aside as a rollback copy, the new file is renamed to the
+/// original name, and only then is the old file deleted.
+fn replace_original_with_output(src: &Path, fin: &FinalizeResult) -> Result<(PathBuf, Option<PathBuf>), String> {
+    let dir = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let orig_ext = src.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let new_ext = fin.final_ext.to_ascii_lowercase();
+    let target = if orig_ext == new_ext {
+        src.to_path_buf()
+    } else {
+        // Different container format: keep the original file name stem but use
+        // the new format's extension so players detect the real format.
+        let mut cand = src.with_extension(&fin.final_ext);
+        let stem = cand.file_stem().and_then(|s| s.to_str()).unwrap_or("audio").to_string();
+        let mut n = 2;
+        while cand.exists() && cand != src {
+            cand = src.with_file_name(format!("{stem} ({n}).{}", fin.final_ext));
+            n += 1;
+        }
+        cand
+    };
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let backup = dir.join(format!(".musichub-old-{}-{}.bak", std::process::id(), nanos));
+    if let Err(e) = std::fs::rename(src, &backup) {
+        return Err(format!("替换原文件失败: {e}"));
+    }
+    if let Err(e) = std::fs::rename(&fin.path, &target) {
+        let _ = std::fs::rename(&backup, src);
+        return Err(format!("替换原文件失败: {e}"));
+    }
+    let _ = std::fs::remove_file(&backup);
+    let lrc = if let Some(lp) = &fin.lrc_path {
+        let want = target.with_extension("lrc");
+        if *lp == want {
+            Some(want)
+        } else {
+            if want.exists() { let _ = std::fs::remove_file(&want); }
+            match std::fs::rename(lp, &want) {
+                Ok(()) => Some(want),
+                Err(_) => Some(lp.clone()),
+            }
+        }
+    } else { None };
+    Ok((target, lrc))
+}
+
 #[tauri::command]
 async fn repair_audio_file(state: State<'_, AppState>, path: String) -> Result<Value, String> {
     let src = PathBuf::from(path.trim());
     if !src.is_file() { return Err("文件不存在或不可访问".into()); }
     let comment = tagger::read_comment(&src).unwrap_or_default();
-    let song_id = parse_netease_song_id(&comment).ok_or_else(|| "歌曲备注中没有有效的网易云歌曲 ID".to_string())?;
-    let mut settings = load_settings();
+    let settings = load_settings();
     let cookie = cookie_of(&state);
-    let raw = netease::raw_song_detail(&state.client, song_id, &cookie).await?;
-    if raw.is_null() || raw["name"].as_str().unwrap_or("").trim().is_empty() {
-        return Err("网易云歌曲不存在或已下架".into());
-    }
-    let title = raw["name"].as_str().unwrap_or("未知歌曲").to_string();
-    let artist = raw["ar"].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join("/")).unwrap_or_default();
-    let album = raw["al"]["name"].as_str().unwrap_or("").to_string();
-    let pic_url = raw["al"]["picUrl"].as_str().unwrap_or("").to_string();
-    let mut year = None;
-    let ms = raw["publishTime"].as_i64().or_else(|| raw["al"]["publishTime"].as_i64()).unwrap_or(0);
-    if ms > 0 {
-        if let Some(dt) = chrono::DateTime::from_timestamp(ms / 1000, 0) {
-            year = chrono::Datelike::year(&dt).try_into().ok();
-        }
-    }
-    let track = raw["no"].as_u64().map(|v| v as u32).filter(|v| *v > 0);
+    let (title_hint, artist_hint) = audio_title_artist_for_search(&src);
+
+    // 1) Locate the song: comment id first, otherwise an exact-title platform search.
+    let (song_ref, match_method, matched_title, matched_artist) = if let Some(r) = song_ref_from_comment(&comment) {
+        (r, "comment", title_hint.clone(), artist_hint.clone())
+    } else {
+        let m = find_exact_song_by_title(&state, &title_hint, &artist_hint).await?;
+        let r = SongRef { platform: m.platform.clone(), netease_id: m.song_id, qq_mid: m.qq_mid.clone() };
+        (r, "title", m.name.clone(), m.artist.clone())
+    };
+    let id_comment = song_ref.comment();
+
     let write_metadata = settings.metadata_write;
     let hq_cover = settings.hq_cover;
     let cover_limit = settings.cover_limit;
@@ -4784,120 +5078,244 @@ async fn repair_audio_file(state: State<'_, AppState>, path: String) -> Result<V
     let channel_limit = media::ChannelLimit::from_setting(&settings.channels);
     let cover_cap: u32 = if hq_cover { tagger::HQ_COVER_MAX_SIDE } else { cover_limit };
     let want_cover = write_metadata && cover_cap > 0;
+    let want_lyrics = want_sidecar || want_embed;
+    let overwrite_original = settings.repair_overwrite_original;
+    let src_parent = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let parent = if overwrite_original {
+        src_parent.clone()
+    } else if !settings.convert_output_dir.trim().is_empty() {
+        PathBuf::from(settings.convert_output_dir.trim())
+    } else {
+        src_parent.clone()
+    };
+    std::fs::create_dir_all(&parent).map_err(|e| format!("无法创建输出文件夹: {e}"))?;
     let mut notes: Vec<String> = Vec::new();
+    let _ = settings.repair_upgrade_audio;
 
-    let fetch_lyrics = |want: bool| {
-        let client = state.client.clone();
-        let ck = cookie.clone();
-        async move {
-            if !want { return (String::new(), Vec::<String>::new()); }
-            let mut notes = Vec::new();
-            match netease::lyric(&client, song_id, &ck).await {
-                Ok((orig, trans)) => {
-                    let text = lyrics::format_download_lyrics_mode(&orig, &trans, translation_mode);
-                    if text.trim().is_empty() { notes.push("未找到歌词".to_string()); }
-                    (text, notes)
+    // 2) Resolve metadata, download link, lyrics and cover from the matched platform.
+    let resolved: RepairResolved = match song_ref.platform {
+        SongPlatform::NetEase => {
+            let song_id = song_ref.netease_id;
+            let raw = netease::raw_song_detail(&state.client, song_id, &cookie).await?;
+            if raw.is_null() || raw["name"].as_str().unwrap_or("").trim().is_empty() {
+                return Err("网易云歌曲不存在或已下架".into());
+            }
+            let title = raw["name"].as_str().unwrap_or("未知歌曲").to_string();
+            let artist = raw["ar"].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join("/")).unwrap_or_default();
+            let album = raw["al"]["name"].as_str().unwrap_or("").to_string();
+            let pic_url = raw["al"]["picUrl"].as_str().unwrap_or("").to_string();
+            let mut year = None;
+            let ms = raw["publishTime"].as_i64().or_else(|| raw["al"]["publishTime"].as_i64()).unwrap_or(0);
+            if ms > 0 {
+                if let Some(dt) = chrono::DateTime::from_timestamp(ms / 1000, 0) {
+                    year = chrono::Datelike::year(&dt).try_into().ok();
                 }
-                Err(e) => { notes.push(format!("歌词获取失败: {e}")); (String::new(), notes) }
+            }
+            let track = raw["no"].as_u64().map(|v| v as u32).filter(|v| *v > 0);
+            let requested_quality = settings.repair_quality.clone();
+            let url_info = netease::song_url_with_fallback(&state.client, song_id, &requested_quality, &cookie).await?;
+            let url = url_info["url"].as_str().unwrap_or("").to_string();
+            if url.is_empty() { return Err("无可用播放链接".into()); }
+            let actual_quality = url_info["level"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
+            let typ = url_info["type"].as_str().unwrap_or("").to_lowercase();
+            let ext = match typ.as_str() {
+                "flac" => "flac", "mp3" => "mp3", "m4a" => "m4a", "mp4" => "mp4",
+                "ogg" => "ogg", "av3a" => "av3a", _ => "bin",
+            }.to_string();
+            let original_label = netease_quality_display(&actual_quality, url_info["sr"].as_u64().unwrap_or(0) as u32, &typ);
+            let api_size = url_info["size"].as_u64().filter(|v| *v > 0);
+            let mut lyric_text = String::new();
+            if want_lyrics {
+                match netease::lyric(&state.client, song_id, &cookie).await {
+                    Ok((orig, trans)) => {
+                        lyric_text = lyrics::format_download_lyrics_mode(&orig, &trans, translation_mode);
+                        if lyric_text.trim().is_empty() { notes.push("未找到歌词".to_string()); }
+                    }
+                    Err(e) => notes.push(format!("歌词获取失败: {e}")),
+                }
+            }
+            let cover = if want_cover {
+                if pic_url.trim().is_empty() {
+                    notes.push("缺少封面地址".to_string());
+                    None
+                } else {
+                    let mut candidates: Vec<String> = Vec::new();
+                    if hq_cover {
+                        for size in [1200u32, 800] {
+                            let u = ne_cover_with_size(&pic_url, size);
+                            if !u.is_empty() && !candidates.contains(&u) { candidates.push(u); }
+                        }
+                    }
+                    if !candidates.contains(&pic_url) { candidates.push(pic_url.clone()); }
+                    match fetch_cover_as_jpeg(&state.client, &candidates, Some("https://music.163.com/"), cover_cap).await {
+                        Ok(jpeg) => Some(jpeg),
+                        Err(e) => { notes.push(e); None }
+                    }
+                }
+            } else { None };
+            let meta = tagger::SongMeta { title, artist, album, year, track, disc: None };
+            let refresh = RepairUrlRefresh::NetEase {
+                client: state.client.clone(), cookie: cookie.clone(), song_id, quality: requested_quality.clone(),
+            };
+            RepairResolved {
+                meta, url, api_size, actual_quality, original_label, ext, lyric_text, cover, refresh,
+                referer: "https://music.163.com/", strict_size: false, reject_ct: false,
             }
         }
-    };
-    let fetch_cover = |want: bool| {
-        let client = state.client.clone();
-        let pic = pic_url.clone();
-        async move {
-            if !want { return (None, Vec::<String>::new()); }
-            if pic.trim().is_empty() { return (None, vec!["缺少封面地址".to_string()]); }
-            let mut candidates: Vec<String> = Vec::new();
-            if hq_cover {
-                for size in [1200u32, 800] {
-                    let u = ne_cover_with_size(&pic, size);
+        SongPlatform::Qq => {
+            let cred = state.qq.lock().unwrap().clone()
+                .ok_or_else(|| "QQ 音乐未登录，无法补全 QQ 音乐歌曲".to_string())?;
+            let mid = song_ref.qq_mid.clone();
+            let raw = qqmusic::detail(&state.client, &cred, &mid).await?;
+            let media_mid = raw["file"]["media_mid"].as_str().filter(|s| !s.is_empty()).unwrap_or(&mid).to_string();
+            let requested_quality = qq_quality_for_repair(&settings.repair_quality).to_string();
+            let info = qqmusic::song_url_info_verified(&state.client, &cred, &mid, &media_mid, &requested_quality, false).await?;
+            let url = info["url"].as_str().unwrap_or("").to_string();
+            if url.is_empty() { return Err("无可用直链".into()); }
+            let actual_quality = info["quality"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
+            let ext = info["ext"].as_str().unwrap_or_else(|| qqmusic::quality_ext(&actual_quality)).to_string();
+            let title = raw["name"].as_str().filter(|s| !s.is_empty()).unwrap_or("未知歌曲").to_string();
+            let artist = raw["singer"].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join("/")).unwrap_or_default();
+            let album = raw["album"]["name"].as_str().filter(|s| !s.is_empty())
+                .or_else(|| raw["album"]["title"].as_str()).unwrap_or("").to_string();
+            let expected_size = qqmusic::expected_size(&raw, &actual_quality);
+            let original_label = qq_quality_display(&actual_quality);
+            let mut lyric_text = String::new();
+            if want_lyrics {
+                match qqmusic::lyric(&state.client, &cred, &mid).await {
+                    Ok((orig, trans)) => {
+                        lyric_text = lyrics::format_download_lyrics_mode(&orig, &trans, translation_mode);
+                        if lyric_text.trim().is_empty() { notes.push("未找到歌词".to_string()); }
+                    }
+                    Err(e) => notes.push(format!("歌词获取失败: {e}")),
+                }
+            }
+            let cover = if want_cover {
+                let mut candidates: Vec<String> = Vec::new();
+                for size in [1200u32, 800, 500] {
+                    let u = qqmusic::cover_url(&raw, size);
                     if !u.is_empty() && !candidates.contains(&u) { candidates.push(u); }
                 }
-            }
-            if !candidates.contains(&pic) { candidates.push(pic); }
-            match fetch_cover_as_jpeg(&client, &candidates, Some("https://music.163.com/"), cover_cap).await {
-                Ok(jpeg) => (Some(jpeg), Vec::new()),
-                Err(e) => (None, vec![e]),
+                if candidates.is_empty() {
+                    notes.push("缺少封面地址".to_string());
+                    None
+                } else {
+                    match fetch_cover_as_jpeg(&state.client, &candidates, Some("https://y.qq.com/"), cover_cap).await {
+                        Ok(jpeg) => Some(jpeg),
+                        Err(e) => { notes.push(e); None }
+                    }
+                }
+            } else { None };
+            let year = raw["time_public"].as_str().filter(|s| !s.is_empty())
+                .or_else(|| raw["album"]["time_public"].as_str())
+                .and_then(|s| s.get(0..4)).and_then(|s| s.parse::<u32>().ok());
+            let track = raw["index_album"].as_u64().filter(|v| *v > 0).map(|v| v as u32);
+            let disc = raw["index_cd"].as_u64().filter(|v| *v > 0).map(|v| v as u32);
+            let meta = tagger::SongMeta { title, artist, album, year, track, disc };
+            let refresh = RepairUrlRefresh::Qq {
+                client: state.client.clone(), cred, mid, media_mid, quality: requested_quality.clone(), raw: raw.clone(),
+            };
+            RepairResolved {
+                meta, url, api_size: expected_size, actual_quality, original_label, ext, lyric_text, cover, refresh,
+                referer: "https://y.qq.com/", strict_size: true, reject_ct: true,
             }
         }
     };
-    let meta = tagger::SongMeta { title: title.clone(), artist: artist.clone(), album: album.clone(), year, track, disc: None };
-    let id_comment = tagger::netease_id_comment(song_id);
 
-    let _ = settings.repair_upgrade_audio;
-    {
-        let requested_quality = settings.repair_quality.clone();
-        let url_info = netease::song_url_with_fallback(&state.client, song_id, &requested_quality, &cookie).await?;
-        let url = url_info["url"].as_str().unwrap_or("").to_string();
-        if url.is_empty() { return Err("无可用播放链接".into()); }
-        let actual_quality = url_info["level"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
-        let typ = url_info["type"].as_str().unwrap_or("").to_lowercase();
-        let ext = match typ.as_str() {
-            "flac" => "flac", "mp3" => "mp3", "m4a" => "m4a", "mp4" => "mp4",
-            "ogg" => "ogg", "av3a" => "av3a", _ => "bin",
-        };
-        let src_parent = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
-        let parent = if !settings.convert_output_dir.trim().is_empty() {
-            PathBuf::from(settings.convert_output_dir.trim())
-        } else { src_parent };
-        std::fs::create_dir_all(&parent).map_err(|e| format!("无法创建输出文件夹: {e}"))?;
-        let part = temp_output_path(&parent, &format!("{ext}.part"));
-        let api_size = url_info["size"].as_u64().filter(|v| *v > 0);
-        let (cancel_tx, mut cancel_rx) = watch::channel(false);
-        let (pause_tx, mut pause_rx) = watch::channel(false);
-        let refresh_client = state.client.clone();
-        let refresh_cookie = cookie.clone();
-        let refresh_quality = requested_quality.clone();
-        let mut refresh = move || -> DlUrlFuture {
-            let c = refresh_client.clone();
-            let ck = refresh_cookie.clone();
-            let q = refresh_quality.clone();
-            Box::pin(async move {
-                let info = netease::song_url_with_fallback(&c, song_id, &q, &ck).await?;
-                let u = info["url"].as_str().unwrap_or("").to_string();
-                if u.is_empty() { return Err("无可用播放链接".to_string()); }
-                Ok((u, info["size"].as_u64().filter(|v| *v > 0)))
-            })
-        };
-        let mut on_event = |_ev: &DlEvent| {};
-        let dl = stream_download_resilient(
-            media_client(), &url, "https://music.163.com/", &part, api_size, false, false, &parent,
-            &mut cancel_rx, &mut pause_rx, &mut on_event, &mut refresh,
-        ).await;
-        let _keep_channels = (cancel_tx, pause_tx);
-        match dl {
-            Ok(_) => {}
-            Err(DlError::Cancelled) => { let _ = std::fs::remove_file(&part); return Err("已取消下载".into()); }
-            Err(DlError::Fatal(msg)) => { let _ = std::fs::remove_file(&part); return Err(msg); }
-        }
-        let want_lyrics = want_sidecar || want_embed;
-        let (lyric_text, mut lynotes) = fetch_lyrics(want_lyrics).await;
-        notes.append(&mut lynotes);
-        let (cover, mut cvnotes) = fetch_cover(want_cover).await;
-        notes.append(&mut cvnotes);
-        let base = format_song_name(&settings.netease_naming, &title, &artist, &album);
-        let original_label = netease_quality_display(&actual_quality, url_info["sr"].as_u64().unwrap_or(0) as u32, &typ);
-        let req = FinalizeRequest {
-            part: part.clone(), dir: parent, base, meta, cover,
-            cover_max_side: if want_cover { cover_cap } else { 0 },
-            lyric_text, want_sidecar, want_embed, write_metadata,
-            comment: Some(id_comment),
-            channel_limit, quality_label: original_label,
-        };
-        let fin = tauri::async_runtime::spawn_blocking(move || finalize_and_standardize(req))
-            .await.map_err(|e| format!("音频处理线程异常: {e}"))??;
-        let mut warnings = notes;
-        warnings.extend(fin.notes);
-        return Ok(json!({
-            "upgraded": true, "path": fin.path.to_string_lossy(), "lrc": fin.lrc_path.map(|p| p.to_string_lossy().to_string()),
-            "size": fin.size, "format": fin.final_ext, "label": fin.label, "quality": actual_quality,
-            "transcoded": fin.transcoded, "warning": warnings.join("；"), "song_id": song_id,
-        }));
+    // 3) Download the fresh audio.
+    let part = temp_output_path(&parent, &format!("{}.part", resolved.ext));
+    let (cancel_tx, mut cancel_rx) = watch::channel(false);
+    let (pause_tx, mut pause_rx) = watch::channel(false);
+    let refresh_spec = resolved.refresh.clone();
+    let mut refresh = move || -> DlUrlFuture {
+        let spec = refresh_spec.clone();
+        Box::pin(async move {
+            match spec {
+                RepairUrlRefresh::NetEase { client, cookie, song_id, quality } => {
+                    let info = netease::song_url_with_fallback(&client, song_id, &quality, &cookie).await?;
+                    let u = info["url"].as_str().unwrap_or("").to_string();
+                    if u.is_empty() { return Err("无可用播放链接".to_string()); }
+                    Ok((u, info["size"].as_u64().filter(|v| *v > 0)))
+                }
+                RepairUrlRefresh::Qq { client, cred, mid, media_mid, quality, raw } => {
+                    let info = qqmusic::song_url_info_verified(&client, &cred, &mid, &media_mid, &quality, false).await?;
+                    let u = info["url"].as_str().unwrap_or("").to_string();
+                    if u.is_empty() { return Err("无可用直链".to_string()); }
+                    let q = info["quality"].as_str().unwrap_or(&quality).to_string();
+                    Ok((u, qqmusic::expected_size(&raw, &q)))
+                }
+            }
+        })
+    };
+    let mut on_event = |_ev: &DlEvent| {};
+    let dl = stream_download_resilient(
+        media_client(), &resolved.url, resolved.referer, &part, resolved.api_size, resolved.strict_size, resolved.reject_ct, &parent,
+        &mut cancel_rx, &mut pause_rx, &mut on_event, &mut refresh,
+    ).await;
+    let _keep_channels = (cancel_tx, pause_tx);
+    match dl {
+        Ok(_) => {}
+        Err(DlError::Cancelled) => { let _ = std::fs::remove_file(&part); return Err("下载已取消".into()); }
+        Err(DlError::Fatal(msg)) => { let _ = std::fs::remove_file(&part); return Err(msg); }
     }
 
-}
+    // 4) Finalize (tags / cover / lyrics / channel standardisation / verification).
+    //    In overwrite mode the finalized file stays in the original directory
+    //    under a temporary name until it has passed every verification step.
+    let base = if overwrite_original {
+        let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!(".musichub-replace-{}-{}-{}", stem, std::process::id(), nanos)
+    } else {
+        let naming = match song_ref.platform {
+            SongPlatform::NetEase => &settings.netease_naming,
+            SongPlatform::Qq => &settings.qq_naming,
+        };
+        format_song_name(naming, &resolved.meta.title, &resolved.meta.artist, &resolved.meta.album)
+    };
+    let req = FinalizeRequest {
+        part: part.clone(), dir: parent, base, meta: resolved.meta, cover: resolved.cover,
+        cover_max_side: if want_cover { cover_cap } else { 0 },
+        lyric_text: resolved.lyric_text, want_sidecar, want_embed, write_metadata,
+        comment: Some(id_comment),
+        channel_limit, quality_label: resolved.original_label,
+    };
+    let fin = tauri::async_runtime::spawn_blocking(move || finalize_and_standardize(req))
+        .await.map_err(|e| format!("音频处理线程异常: {e}"))??;
+    let mut warnings = notes;
+    warnings.extend(fin.notes.iter().cloned());
 
+    // 5) Publish.  Overwrite mode replaces the original only now that the new
+    //    file is complete and verified; otherwise the new file is left at its
+    //    output location and the original file is never touched.
+    let mut final_path = fin.path.clone();
+    let mut final_lrc = fin.lrc_path.clone();
+    let mut replaced_original = false;
+    if overwrite_original {
+        match replace_original_with_output(&src, &fin) {
+            Ok((target, lrc)) => {
+                final_path = target;
+                final_lrc = lrc;
+                replaced_original = true;
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&fin.path);
+                if let Some(lp) = &fin.lrc_path { let _ = std::fs::remove_file(lp); }
+                return Err(e);
+            }
+        }
+    }
+    Ok(json!({
+        "upgraded": true, "path": final_path.to_string_lossy(),
+        "lrc": final_lrc.map(|p| p.to_string_lossy().to_string()),
+        "size": fin.size, "format": fin.final_ext, "label": fin.label, "quality": resolved.actual_quality,
+        "transcoded": fin.transcoded, "warning": warnings.join("；"),
+        "song_id": song_ref.netease_id, "qq_mid": song_ref.qq_mid,
+        "source": song_ref.platform_str(), "song_platform": song_ref.platform_label(),
+        "replaced_original": replaced_original, "match_method": match_method,
+        "matched_title": matched_title, "matched_artist": matched_artist, "original_title": title_hint,
+    }))
+}
 fn main() {
     if std::env::var("MUSIC_HUB_SELFTEST").ok().as_deref() == Some("1") {
         selftest();
@@ -4985,13 +5403,74 @@ fn main() {
             search_albums, search_artists, album_detail, artist_detail,
             download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
             begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, app_version, system_language, pick_folder,
-            delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file,
+            delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file, fill_audio_id,
             qq_import, qq_status, qq_logout, qq_search, qq_daily, qq_liked, qq_set_like, qq_playlists, qq_playlist_tracks, qq_resolve, qq_download,
             qq_search_albums, qq_search_artists, qq_album_detail, qq_artist_detail,
             qq_login_start, qq_login_poll, export_cookie_bundle, import_cookie_bundle
         ])
         .run(tauri::generate_context!())
         .expect("error while running MusicHub");
+}
+
+#[cfg(test)]
+mod song_match_tests {
+    use super::*;
+
+    #[test]
+    fn id_comments_parse_per_platform() {
+        assert_eq!(song_ref_from_comment(&tagger::netease_id_comment(186016)), Some(SongRef::netease(186016)));
+        assert_eq!(song_ref_from_comment("186016"), Some(SongRef::netease(186016)));
+        assert_eq!(song_ref_from_comment("MusicHub NetEase ID: 123456"), Some(SongRef::netease(123456)));
+        assert_eq!(song_ref_from_comment("MusicHub QQ ID: 0039MnYb0qxYhV"), Some(SongRef::qq("0039MnYb0qxYhV")));
+        assert_eq!(song_ref_from_comment("MusicHub QQ ID: 0039MnYb0qxYhV，QQ 音乐"), Some(SongRef::qq("0039MnYb0qxYhV")));
+        assert_eq!(song_ref_from_comment("Downloaded with MusicHub"), None);
+        assert_eq!(song_ref_from_comment("hello 123 world"), None);
+        // QQ mids containing long digit runs must never be parsed as NetEase ids.
+        assert_eq!(parse_netease_song_id("MusicHub QQ ID: 001234567890abc"), None);
+        assert_eq!(song_ref_from_comment("MusicHub QQ ID: 001234567890abc"), Some(SongRef::qq("001234567890abc")));
+        // Invalid QQ mids are rejected (too short / illegal characters).
+        assert_eq!(parse_qq_song_mid("MusicHub QQ ID: abc"), None);
+        assert_eq!(parse_qq_song_mid("MusicHub QQ ID: abcd/efgh"), None);
+        assert_eq!(SongRef::qq("0039MnYb0qxYhV").comment(), "MusicHub QQ ID: 0039MnYb0qxYhV");
+        assert_eq!(SongRef::netease(536622304).comment(), "MusicHub NetEase ID: 536622304");
+    }
+
+    #[test]
+    fn exact_title_match_requires_identical_name() {
+        let results = vec![
+            json!({"id": 1, "name": "晴天 (Live)", "artist": "周杰伦"}),
+            json!({"id": 2, "name": "晴天", "artist": "翻唱歌手"}),
+            json!({"id": 3, "name": " 晴天 ", "artist": "周杰伦"}),
+            json!({"id": 4, "name": "晴天", "artist": "周杰伦 / 费玉清"}),
+        ];
+        // Exact name required: a similar name alone never matches.
+        let only_near = vec![json!({"id": 9, "name": "晴天 (Live)", "artist": "周杰伦"})];
+        assert!(pick_exact_title_match(&only_near, "晴天", "周杰伦").is_none());
+        // Among exact matches the artist hint breaks the tie (exact artist > partial).
+        let picked = pick_exact_title_match(&results, "晴天", "周杰伦").unwrap();
+        assert_eq!(picked["id"].as_i64(), Some(3));
+        // No artist hint → first exact match in platform order.
+        let picked = pick_exact_title_match(&results, "晴天", "").unwrap();
+        assert_eq!(picked["id"].as_i64(), Some(2));
+        // Empty / whitespace-only result names never match.
+        let empty = vec![json!({"id": 1, "name": "   "})];
+        assert!(pick_exact_title_match(&empty, "", "").is_none());
+        assert!(pick_exact_title_match(&results, "   ", "周杰伦").is_none());
+        // Case differences are not "exactly identical".
+        let case = vec![json!({"id": 1, "name": "Lemon", "artist": "米津玄師"})];
+        assert!(pick_exact_title_match(&case, "lemon", "").is_none());
+        assert_eq!(pick_exact_title_match(&case, "Lemon", "米津玄師").unwrap()["id"].as_i64(), Some(1));
+    }
+
+    #[test]
+    fn repair_quality_maps_to_qq_quality() {
+        assert_eq!(qq_quality_for_repair("default"), "default");
+        assert_eq!(qq_quality_for_repair("standard"), "M500");
+        assert_eq!(qq_quality_for_repair("exhigh"), "M800");
+        assert_eq!(qq_quality_for_repair("lossless"), "F000");
+        assert_eq!(qq_quality_for_repair("hires"), "AI00");
+        assert_eq!(qq_quality_for_repair("sky"), "default");
+    }
 }
 
 #[cfg(test)]

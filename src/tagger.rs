@@ -17,6 +17,10 @@ pub const DEFAULT_ALBUM: &str = "未知专辑";
 /// Convert & Repair page can recover the song id without extra metadata.
 pub const NETEASE_ID_COMMENT_PREFIX: &str = "MusicHub NetEase ID: ";
 pub fn netease_id_comment(id: i64) -> String { format!("{NETEASE_ID_COMMENT_PREFIX}{id}") }
+/// Comment marker written when a file without an id is matched on QQ Music
+/// and its song id is filled into the existing file ("补全歌曲ID").
+pub const QQ_ID_COMMENT_PREFIX: &str = "MusicHub QQ ID: ";
+pub fn qq_id_comment(mid: &str) -> String { format!("{QQ_ID_COMMENT_PREFIX}{mid}") }
 
 pub struct SongMeta {
     pub title: String,
@@ -416,6 +420,38 @@ pub fn verify_tags(
     Ok(())
 }
 
+/// Write ONLY the comment tag of an existing file in place, preserving all
+/// other tags (title / artist / album / cover / lyrics ...) and leaving the
+/// audio stream untouched.  Used by "补全歌曲ID" (metadata-only write).
+pub fn write_comment_only(path: &Path, comment: &str) -> Result<(), String> {
+    let clean = sanitize_meta_text(comment);
+    if clean.is_empty() { return Err("备注内容为空".into()); }
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let opts = write_options_for(&ext);
+    let mut tagged = lofty::read_from_path(path).map_err(|e| format!("读取音频失败: {e}"))?;
+    if tagged.primary_tag().is_none() {
+        // No standard primary tag yet: create one, carrying over whatever
+        // items/pictures an existing (non-primary) tag contained.
+        let mut new_tag = Tag::new(primary_tag_type_for_ext(&ext));
+        if let Some(old) = tagged.first_tag() {
+            for item in old.items() { new_tag.insert(item.clone()); }
+            for pic in old.pictures() { new_tag.push_picture(pic.clone()); }
+        }
+        tagged.insert_tag(new_tag);
+    }
+    let tag = tagged
+        .primary_tag_mut()
+        .ok_or_else(|| "无法创建音频标签".to_string())?;
+    tag.insert_text(ItemKey::Comment, clean);
+    tagged
+        .save_to_path(path, opts)
+        .map_err(|e| format!("写入标签失败: {e}"))
+}
+
 /// Read the textual comment of a file (all tags searched).
 pub fn read_comment(path: &Path) -> Result<String, String> {
     let tagged = lofty::read_from_path(path).map_err(|e| format!("读取音频失败: {e}"))?;
@@ -597,6 +633,61 @@ mod tests {
         write_tags(&path, &meta, Some(&jpg), None, true).unwrap();
         verify_tags(&path, "HQ", true, false, HQ_COVER_MAX_SIDE, None).unwrap();
         assert!(verify_tags(&path, "HQ", true, false, COVER_MAX_SIDE, None).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn comment_only_write_keeps_audio_stream_and_other_tags() {
+        let Ok(ffmpeg) = crate::media::ffmpeg_path() else { return; };
+        let dir = std::env::temp_dir().join(format!("musichub-comment-only-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hash_audio = |path: &Path| -> String {
+            let out = std::process::Command::new(&ffmpeg)
+                .args(["-v", "error", "-i"])
+                .arg(path)
+                .args(["-map", "0:a:0", "-c", "copy", "-f", "hash", "-hash", "md5", "-"])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "ffmpeg hash failed: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        for (name, codec_args) in [
+            ("c.mp3", &["-c:a", "libmp3lame", "-b:a", "128k", "-ar", "44100", "-ac", "2"][..]),
+            ("c.flac", &["-c:a", "flac", "-ar", "44100", "-ac", "2", "-sample_fmt", "s16"][..]),
+        ] {
+            let path = dir.join(name);
+            let mut args: Vec<std::ffi::OsString> = vec![
+                "-y".into(), "-hide_banner".into(), "-nostdin".into(), "-loglevel".into(), "error".into(),
+                "-f".into(), "lavfi".into(), "-i".into(), "sine=frequency=440:duration=0.5".into(),
+            ];
+            args.extend(codec_args.iter().map(std::ffi::OsString::from));
+            args.push(path.as_os_str().to_os_string());
+            let st = std::process::Command::new(&ffmpeg).args(&args).status().unwrap();
+            assert!(st.success(), "failed to generate {name}");
+            let meta = SongMeta {
+                title: "晴天".into(), artist: "周杰伦".into(), album: "叶惠美".into(),
+                year: Some(2003), track: Some(3), disc: None,
+            };
+            write_tags(&path, &meta, None, Some("[00:01.00]Hello"), true).unwrap();
+            let before_hash = hash_audio(&path);
+            let before_size = std::fs::metadata(&path).unwrap().len();
+            write_comment_only(&path, &netease_id_comment(186016)).unwrap();
+            let after_hash = hash_audio(&path);
+            assert_eq!(before_hash, after_hash, "{name}: audio stream changed by comment-only write");
+            let ex = read_tags(&path).unwrap();
+            assert_eq!(ex.meta.title, "晴天", "{name}: title lost");
+            assert_eq!(ex.meta.artist, "周杰伦", "{name}: artist lost");
+            assert_eq!(ex.meta.album, "叶惠美", "{name}: album lost");
+            assert_eq!(ex.comment.as_deref(), Some("MusicHub NetEase ID: 186016"), "{name}: comment not updated");
+            assert_eq!(ex.lyrics.as_deref(), Some("[00:01.00]Hello"), "{name}: embedded lyrics lost");
+            // Second write (QQ id) must also keep the stream intact.
+            write_comment_only(&path, &qq_id_comment("0039MnYb0qxYhV")).unwrap();
+            assert_eq!(hash_audio(&path), before_hash, "{name}: audio stream changed by second write");
+            let ex2 = read_tags(&path).unwrap();
+            assert_eq!(ex2.comment.as_deref(), Some("MusicHub QQ ID: 0039MnYb0qxYhV"), "{name}: QQ comment not written");
+            assert!(std::fs::metadata(&path).unwrap().len() >= before_size);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

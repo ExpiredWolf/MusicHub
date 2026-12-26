@@ -234,7 +234,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.0.50');
+  const display = formatAppVersion(v || '1.0.51');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -2083,9 +2083,9 @@ async function clearCompletedTasks() {
   const hist = (state.convert.history || []).slice();
   if (!done.length && !hist.length) return;
   const delFile = !(state.settings && state.settings.delete_file_on_record_remove === false);
-  const anyPaths = done.some(t => !!t.path) || hist.some(h => !!h.path);
+  const anyPaths = done.some(t => !!t.path) || hist.some(h => !!h.path && !h.metaOnly);
   if (delFile && anyPaths) {
-    const ok = await askConfirm(tr('将清空 {n} 条已完成任务记录，并同时删除对应音频文件（不会删除歌词文件），确定继续吗？', { n: done.length + hist.length }), tr('清空已完成'));
+    const ok = await askConfirm(tr('将清空 {n} 条已完成任务记录，并同时删除对应音频文件（不会删除歌词文件；仅写入歌曲 ID 的记录不会删除原文件），确定继续吗？', { n: done.length + hist.length }), tr('清空已完成'));
     if (!ok) return;
   }
   let removed = 0, failed = 0;
@@ -2099,7 +2099,7 @@ async function clearCompletedTasks() {
   }
   const keepHist = [];
   for (const h of hist) {
-    if (delFile && h.path) {
+    if (delFile && h.path && !h.metaOnly) {
       try { await invoke('delete_download_file', { path: h.path }); }
       catch (_) { failed++; keepHist.push(h); continue; }
     }
@@ -2116,15 +2116,17 @@ async function clearCompletedTasks() {
 async function removeConvertHistory(id) {
   const h = (state.convert.history || []).find(x => String(x.id) === String(id));
   if (!h) return;
-  const delFile = !(state.settings && state.settings.delete_file_on_record_remove === false);
-  if (delFile && h.path) {
+  // "补全歌曲ID" (metaOnly) only wrote a tag into the original file, so the
+  // original audio file must never be deleted together with its record.
+  const delFile = !h.metaOnly && !(state.settings && state.settings.delete_file_on_record_remove === false) && !!h.path;
+  if (delFile) {
     try { await invoke('delete_download_file', { path: h.path }); }
     catch (e) { toast(tr('删除歌曲文件失败：{err}', { err: String(e) }), 'err'); return; }
   }
   state.convert.history = (state.convert.history || []).filter(x => String(x.id) !== String(id));
   persistConvertHistory();
   renderTasks();
-  toast(delFile && h.path ? tr('已删除记录与歌曲文件：{name}', { name: h.name || '' }) : tr('已从已完成任务移除：{name}', { name: h.name || '' }));
+  toast(delFile ? tr('已删除记录与歌曲文件：{name}', { name: h.name || '' }) : tr('已从已完成任务移除：{name}', { name: h.name || '' }));
 }
 async function clearCurrentTaskTab() {
   if (state.taskTab === 'done') return clearCompletedTasks();
@@ -2271,8 +2273,8 @@ function renderConvertHistoryCard(h) {
   const openBtn = folder ? `<button type="button" class="task-link" onclick="event.stopPropagation();openFolderPath(this.dataset.folder)" data-folder="${esc(folder)}">${tr('打开文件夹')}</button>` : '';
   const when = fmtDateTime(h.completedAt);
   const isRepair = h.type === 'repair';
-  const label = isRepair ? tr('补全') : tr('转码');
-  const icon = isRepair ? 'file-audio' : 'wrench';
+  const label = isRepair ? (h.metaOnly ? tr('补全歌曲ID') : tr('补全')) : tr('转码');
+  const icon = isRepair ? (h.metaOnly ? 'save' : 'file-audio') : 'wrench';
   return `<div class="task-card done" data-history-id="${esc(h.id)}">
     <div class="task-row">
       <div class="task-main">
@@ -2320,6 +2322,8 @@ function convertBaseName(p) { return String(p || '').split(/[\\/]/).pop() || Str
 function convertAudioSummary(info) {
   if (!info) return '';
   const bits = [];
+  if (info.title) bits.push(tr('歌名：{title}', { title: info.title }));
+  if (info.artist) bits.push(tr('歌手：{artist}', { artist: info.artist }));
   if (info.container) bits.push(info.container);
   if (info.codec) bits.push(info.codec);
   if (info.sample_rate) bits.push(`${info.sample_rate} Hz`);
@@ -2346,11 +2350,14 @@ function renderConvertFileList() {
     else if (f.status === 'error' && !f.info) meta = tr('无法读取：{err}', { err: f.error || '' });
     else if (f.info) meta = convertAudioSummary(f.info);
     let badge = '';
-    const id = f.info && f.info.netease_id;
+    const neId = f.info && f.info.netease_id;
+    const qqMid = f.info && f.info.qq_mid;
     if (f.status === 'done') badge = `<span class="convert-file-id ok">${esc(tr('已处理'))}</span>`;
     else if (f.status === 'failed') badge = `<span class="convert-file-id">${esc(tr('失败'))}</span>`;
     else if (f.status === 'working') badge = `<span class="convert-file-id">${esc(tr('处理中…'))}</span>`;
-    else badge = `<span class="convert-file-id${id ? ' ok' : ''}">${esc(id ? tr('歌曲 ID：{id}', { id }) : tr('无网易云 ID'))}</span>`;
+    else if (neId) badge = `<span class="convert-file-id ok">${esc(tr('歌曲 ID：{id}', { id: neId }))}</span>`;
+    else if (qqMid) badge = `<span class="convert-file-id ok">${esc(tr('QQ 歌曲 ID：{id}', { id: qqMid }))}</span>`;
+    else badge = `<span class="convert-file-id">${esc(tr('无歌曲 ID'))}</span>`;
     return `<div class="convert-file-row" data-file-id="${f.id}">
       <div class="convert-file-main">
         <div class="convert-file-name">${esc(f.name)}${badge}</div>
@@ -2387,6 +2394,7 @@ const MIRROR_CONTROL_MAP = {
   setLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' }, setRepairLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' }, cvLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' },
   setLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' }, setRepairLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' }, cvLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' },
   setLyricsTranslation: { key: 'lyrics_translation', kind: 'val' }, setRepairLyricsTranslation: { key: 'lyrics_translation', kind: 'val' }, cvLyricsTranslation: { key: 'lyrics_translation', kind: 'val' },
+  setRepairOverwriteOriginal: { key: 'repair_overwrite_original', kind: 'chk' }, cvOverwriteOriginal: { key: 'repair_overwrite_original', kind: 'chk' },
 };
 function syncMetadataLyricsMirrors(s) {
   s = s || state.settings || {};
@@ -2396,6 +2404,7 @@ function syncMetadataLyricsMirrors(s) {
     ['lyrics_sidecar', s.lyrics_sidecar !== false, 'chk', ['setLyricsSidecar', 'setRepairLyricsSidecar', 'cvLyricsSidecar']],
     ['lyrics_embed', s.lyrics_embed === true, 'chk', ['setLyricsEmbed', 'setRepairLyricsEmbed', 'cvLyricsEmbed']],
     ['lyrics_translation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'none', 'val', ['setLyricsTranslation', 'setRepairLyricsTranslation', 'cvLyricsTranslation']],
+    ['repair_overwrite_original', s.repair_overwrite_original === true, 'chk', ['setRepairOverwriteOriginal', 'cvOverwriteOriginal']],
   ];
   for (const [, v, kind, ids] of pairs) {
     for (const id of ids) {
@@ -2405,6 +2414,7 @@ function syncMetadataLyricsMirrors(s) {
   }
   convertQuickMetaDeps();
   syncSettingsDependencies();
+  syncRepairOverwriteUi();
 }
 function handleMirrorControlChange(sourceId) {
   const info = MIRROR_CONTROL_MAP[sourceId];
@@ -2423,7 +2433,24 @@ function syncOutputDirControls(dir) {
     const el = $(id); if (el) el.value = v;
   }
 }
+function repairOverwriteEnabled() {
+  const el = $('cvOverwriteOriginal');
+  return !!(el && el.checked);
+}
+function repairOutputDirLocked() {
+  return state.convert.mode === 'repair' && repairOverwriteEnabled();
+}
+function syncRepairOverwriteUi() {
+  const locked = repairOutputDirLocked();
+  const row = $('convertOutputRow');
+  if (row) row.classList.toggle('is-disabled', locked);
+  ['cvOutputDir', 'cvOutputPickBtn', 'cvOutputClearBtn'].forEach(id => {
+    const el = $(id); if (!el) return;
+    el.disabled = locked;
+  });
+}
 async function pickConvertOutputDir() {
+  if (repairOutputDirLocked()) return;
   const cur = (state.settings && state.settings.convert_output_dir) || '';
   try {
     const dir = await invoke('pick_folder', { defaultPath: cur || null, title: tr('选择输出文件夹') });
@@ -2435,6 +2462,7 @@ async function pickConvertOutputDir() {
   } catch (e) { toast(String(e), 'err'); }
 }
 function clearConvertOutputDir() {
+  if (repairOutputDirLocked()) return;
   state.settings = state.settings || {};
   state.settings.convert_output_dir = '';
   syncOutputDirControls('');
@@ -2457,6 +2485,7 @@ function syncConvertQuickSettings() {
   syncOutputDirControls(s.convert_output_dir || '');
   updateConvertConstraints();
   renderConvertRunState();
+  syncRepairOverwriteUi();
 }
 
 function readConvertOptionsFromControls() {
@@ -2534,6 +2563,11 @@ function renderConvertRunState() {
   const busy = state.convert.busy;
   const btn = $('convertRunBtn');
   if (btn) btn.disabled = busy;
+  const fillBtn = $('fillIdBtn');
+  if (fillBtn) {
+    fillBtn.disabled = busy;
+    fillBtn.classList.toggle('hidden', state.convert.mode !== 'repair');
+  }
   const txt = $('convertRunBtnText');
   if (txt) txt.textContent = state.convert.mode === 'repair' ? tr('开始补全信息') : tr('开始转码');
   const icon = $('convertRunIcon');
@@ -2544,7 +2578,7 @@ function renderConvertRunState() {
   }
   const hint = $('convertRunHint');
   if (hint) hint.textContent = state.convert.mode === 'repair'
-    ? tr('读取备注中的网易云歌曲 ID，按全新下载音质重新下载并补齐信息')
+    ? tr('优先读取备注中的歌曲 ID；无 ID 时按歌名搜索：先在网易云音乐搜索，无完全一致结果再搜 QQ 音乐，仅名称完全一致才继续')
     : tr('按所选格式与参数转码输出，不会高于最低源质量');
 }
 
@@ -2555,6 +2589,7 @@ function setConvertMode(mode, silent = false) {
   if (cp) cp.classList.toggle('hidden', state.convert.mode !== 'convert');
   if (rp) rp.classList.toggle('hidden', state.convert.mode !== 'repair');
   renderConvertRunState();
+  syncRepairOverwriteUi();
 }
 
 function renderConvertPage() {
@@ -2586,6 +2621,7 @@ async function commitQuickSettings() {
   s.lyrics_sidecar = chk('cvLyricsSidecar', s.lyrics_sidecar !== false);
   s.lyrics_embed = chk('cvLyricsEmbed', s.lyrics_embed === true);
   s.lyrics_translation = ['classic', 'standard', 'none'].includes(val('cvLyricsTranslation', 'none')) ? val('cvLyricsTranslation', 'none') : 'none';
+  s.repair_overwrite_original = chk('cvOverwriteOriginal', s.repair_overwrite_original === true);
   // Mirror the quick controls into the main Settings page so both places share
   // one source of truth and collectSettingsFromDom saves the same values.
   const mirror = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
@@ -2598,6 +2634,7 @@ async function commitQuickSettings() {
   mirror('setConvertKeepLyrics', s.convert_keep_lyrics);
   mirror('setConvertOutputDir', s.convert_output_dir);
   mirror('setRepairQuality', s.repair_quality);
+  mirror('setRepairOverwriteOriginal', s.repair_overwrite_original);
   syncMetadataLyricsMirrors(s);
   syncOutputDirControls(s.convert_output_dir);
   updateConvertConstraints();
@@ -2709,12 +2746,22 @@ async function runConvertOrRepair() {
         result.path = res.path || '';
         result.detail = tr('输出：{path}', { path: res.path || '' }) + (res.warning ? ` · ${res.warning}` : '');
       } else {
-        if (!entry.info.netease_id) throw new Error(tr('歌曲备注中没有有效的网易云歌曲 ID'));
         const res = await invoke('repair_audio_file', { path: entry.path });
         result.status = 'ok';
         result.path = res.path || '';
         result.lrc = res.lrc || '';
-        result.detail = tr('已完成全新下载与信息补全：{path}', { path: res.path || '' })
+        let how = '';
+        if (res.match_method === 'title') {
+          how = ' · ' + tr('按歌名精确匹配（{platform}）：{title} - {artist}', { platform: res.song_platform || '', title: res.matched_title || '', artist: res.matched_artist || '' });
+          entry.info.netease_id = res.source === 'qq' ? null : (res.song_id || null);
+          entry.info.qq_mid = res.source === 'qq' ? (res.qq_mid || '') : '';
+        } else if (res.source === 'qq') {
+          how = ' · ' + tr('QQ 歌曲 ID：{id}', { id: res.qq_mid || '' });
+        } else {
+          how = ' · ' + tr('歌曲 ID：{id}', { id: res.song_id || '' });
+        }
+        result.detail = (res.replaced_original ? tr('已补全信息并覆盖原文件：{path}', { path: res.path || '' }) : tr('已补全信息并生成新文件：{path}', { path: res.path || '' }))
+          + how
           + (res.lrc ? tr(' · 歌词文件：{path}', { path: res.lrc }) : '')
           + (res.warning ? ` · ${res.warning}` : '');
       }
@@ -2743,6 +2790,82 @@ async function runConvertOrRepair() {
   renderTasks();
   if (failCount) toast(tr('处理完成：成功 {ok} 个，失败 {failed} 个', { ok: okCount, failed: failCount }), 'err');
   else toast(tr('处理完成：成功 {ok} 个', { ok: okCount }), 'ok');
+}
+
+async function runFillSongId() {
+  if (state.convert.busy) return;
+  const files = state.convert.files || [];
+  if (!files.length) { toast(tr('请先导入音频文件'), 'err'); return; }
+  await commitQuickSettings();
+  const targets = files.slice();
+  state.convert.busy = true;
+  state.convert.remaining = targets.length;
+  state.convert.results = [];
+  const statusEl = $('convertRunStatus');
+  if (statusEl) statusEl.textContent = '';
+  renderConvertRunState();
+  renderDownloadNav();
+  let okCount = 0, skipped = 0, failCount = 0;
+  for (let i = 0; i < targets.length; i++) {
+    const entry = targets[i];
+    if (!state.convert.files.includes(entry)) continue;
+    state.convert.remaining = targets.length - i;
+    renderDownloadNav();
+    if (entry.status === 'error' || !entry.info) {
+      const errDetail = entry.error || tr('无法读取音频文件');
+      state.convert.results.push({ id: entry.id, name: entry.name, status: 'err', detail: errDetail });
+      failCount++;
+      entry.status = 'failed';
+      renderConvertResults(); renderConvertFileList();
+      continue;
+    }
+    const result = { id: entry.id, name: entry.name, status: 'running', detail: tr('正在处理…') };
+    state.convert.results.push(result);
+    entry.status = 'working';
+    renderConvertResults(); renderConvertFileList();
+    if (statusEl) statusEl.textContent = tr('正在处理 {i}/{n}：{name}', { i: i + 1, n: targets.length, name: entry.name });
+    try {
+      const res = await invoke('fill_audio_id', { path: entry.path });
+      const platform = res.source === 'qq' ? 'QQ 音乐' : '网易云音乐';
+      const idText = res.source === 'qq' ? String(res.qq_mid || '') : String(res.song_id || '');
+      result.status = 'ok';
+      result.path = res.path || '';
+      if (res.already) {
+        result.detail = tr('已有歌曲 ID（{platform}）：{id}，未重复写入', { platform, id: idText });
+        skipped++;
+      } else {
+        result.detail = tr('已写入歌曲 ID（{platform}）：{id} · 按歌名精确匹配：{title} - {artist}', { platform, id: idText, title: res.matched_title || entry.info.title || '', artist: res.matched_artist || '' });
+        okCount++;
+        entry.info.netease_id = res.source === 'qq' ? null : (res.song_id || null);
+        entry.info.qq_mid = res.source === 'qq' ? (res.qq_mid || '') : '';
+        entry.info.song_source = res.source || '';
+        const hist = {
+          id: `${Date.now()}-repair-${entry.id}-${Math.random().toString(36).slice(2, 6)}`,
+          type: 'repair', metaOnly: true, name: entry.name, path: result.path || '', lrc: '', detail: result.detail, completedAt: Date.now(),
+        };
+        state.convert.history.unshift(hist);
+        persistConvertHistory();
+      }
+      entry.status = 'done';
+    } catch (e) {
+      result.status = 'err';
+      result.detail = String(e && e.message ? e.message : e);
+      entry.status = 'failed';
+      entry.error = result.detail;
+      failCount++;
+    }
+    renderConvertResults(); renderConvertFileList();
+  }
+  state.convert.busy = false;
+  state.convert.remaining = 0;
+  const summary = failCount
+    ? tr('处理完成：成功 {ok} 首，跳过 {skipped} 首，失败 {failed} 首', { ok: okCount, skipped, failed: failCount })
+    : tr('处理完成：成功 {ok} 首，跳过 {skipped} 首', { ok: okCount, skipped });
+  if (statusEl) statusEl.textContent = summary;
+  renderConvertRunState();
+  renderDownloadNav();
+  renderTasks();
+  toast(summary, failCount ? 'err' : 'ok');
 }
 
 // ==================== Login ====================
@@ -3075,6 +3198,7 @@ function renderSettings() {
   set('setConvertKeepLyrics', s.convert_keep_lyrics !== false);
   set('setConvertOutputDir', s.convert_output_dir || '');
   set('setRepairQuality', hasOpt('setRepairQuality', s.repair_quality) ? s.repair_quality : 'default');
+  set('setRepairOverwriteOriginal', s.repair_overwrite_original === true);
   if (typeof syncConvertQuickSettings === 'function') syncConvertQuickSettings();
   const dirs = state.defaultDirs || {};
   const neDir = $('setNeDir'), qqDir = $('setQqDir');
@@ -3171,6 +3295,7 @@ function collectSettingsFromDom() {
     convert_keep_lyrics: chk('setConvertKeepLyrics', cur.convert_keep_lyrics !== false),
     convert_output_dir: $('setConvertOutputDir') ? $('setConvertOutputDir').value.trim() : (cur.convert_output_dir || ''),
     repair_upgrade_audio: false,
+    repair_overwrite_original: chk('setRepairOverwriteOriginal', cur.repair_overwrite_original === true),
     repair_quality: (() => { const v = val('setRepairQuality', cur.repair_quality || 'default'); return ['default','standard','exhigh','lossless','hires','jyeffect','sky','jymaster','dolby'].includes(v) ? v : 'default'; })(),
     netease_dir: ($('setNeDir') ? $('setNeDir').value.trim() : (cur.netease_dir || '')),
     qq_dir: ($('setQqDir') ? $('setQqDir').value.trim() : (cur.qq_dir || '')),
@@ -5683,7 +5808,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // on a touch tap (and keep them hidden until hover with a mouse).
   document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, { capture: true, passive: true });
   // Settings auto-save (no explicit save button anymore).
-  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setRepairMetaWrite', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality'].forEach(id => {
+  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setRepairMetaWrite', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -5695,7 +5820,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       autoSaveSettings(true);
     });
   });
-  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvMetaWrite', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed'].forEach(id => {
+  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvMetaWrite', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {

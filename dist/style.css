@@ -1725,3 +1725,10 @@ html[data-theme="light"] .task-tab-count { background: rgba(20, 24, 40, .08); }
   border-radius: 0 !important;
   object-fit: contain;
 }
+
+
+/* ==================== v1.0.51: repair overwrite / ID fill ==================== */
+#fillIdBtn.hidden { display: none !important; }
+.convert-output-row.is-disabled { opacity: .45; }
+.convert-output-row.is-disabled .input,
+.convert-output-row.is-disabled .btn { cursor: not-allowed; }
