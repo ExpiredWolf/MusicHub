@@ -422,7 +422,7 @@
               <div class="settings-row settings-row-top">
                 <div class="settings-row-text">
                   <label class="settings-row-label" for="setRepairQuality" data-i18n="全新下载音质">全新下载音质</label>
-                  <div class="settings-row-desc" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按歌名搜索：先在网易云音乐搜索，仅当存在名称完全一致的结果才继续；没有完全一致结果时再在 QQ 音乐搜索，同样只接受名称完全一致的结果，仍没有则停止处理并提示失败。匹配后按此音质重新下载音频，并补齐元数据、封面与歌词后输出。">补全信息优先读取备注中的歌曲 ID；无 ID 时按歌名搜索：先在网易云音乐搜索，仅当存在名称完全一致的结果才继续；没有完全一致结果时再在 QQ 音乐搜索，同样只接受名称完全一致的结果，仍没有则停止处理并提示失败。匹配后按此音质重新下载音频，并补齐元数据、封面与歌词后输出。</div>
+                  <div class="settings-row-desc" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按此音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。">补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按此音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。</div>
                 </div>
                 <select id="setRepairQuality" class="select settings-control">
                   <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
@@ -434,6 +434,16 @@
                   <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
                   <option value="jymaster" data-i18n-quality="超清母带 24bit 192kHz Flac">超清母带 24bit 192kHz Flac</option>
                   <option value="dolby" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                </select>
+              </div>
+              <div class="settings-row settings-row-top">
+                <div class="settings-row-text">
+                  <label class="settings-row-label" for="setRepairMatchMode" data-i18n="匹配模式">匹配模式</label>
+                  <div class="settings-row-desc" data-i18n="精确模式：按备注中的歌曲 ID，或按歌名仅在存在名称完全一致的结果时输出；没有完全一致结果则不输出并提示。模糊模式：没有完全一致结果时，允许歌名规范化后相近且艺术家相符的歌曲输出（结果中标注实际匹配的歌曲与相似度）；仍无匹配则停止并提示。">精确模式：按备注中的歌曲 ID，或按歌名仅在存在名称完全一致的结果时输出；没有完全一致结果则不输出并提示。模糊模式：没有完全一致结果时，允许歌名规范化后相近且艺术家相符的歌曲输出（结果中标注实际匹配的歌曲与相似度）；仍无匹配则停止并提示。</div>
+                </div>
+                <select id="setRepairMatchMode" class="select settings-control">
+                  <option value="exact" data-i18n="精确模式">精确模式</option>
+                  <option value="fuzzy" data-i18n="模糊模式">模糊模式</option>
                 </select>
               </div>
               <div class="settings-row settings-row-top">
@@ -549,7 +559,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.0.51</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.0.52</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
@@ -664,6 +674,12 @@
                     <option value="dolby" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
                   </select>
                 </label>
+                <label class="convert-quick-field"><span data-i18n="匹配模式">匹配模式</span>
+                  <select id="cvRepairMatchMode" class="select settings-control">
+                    <option value="exact" data-i18n="精确模式">精确模式</option>
+                    <option value="fuzzy" data-i18n="模糊模式">模糊模式</option>
+                  </select>
+                </label>
               </div>
               <div class="convert-quick-checks">
                 <label class="convert-check"><input type="checkbox" id="cvMetaWrite"><span data-i18n="元数据写入">元数据写入</span></label>
@@ -672,7 +688,7 @@
                 <label class="convert-check"><input type="checkbox" id="cvLyricsEmbed"><span data-i18n="歌词写入">歌词写入</span></label>
                 <label class="convert-check"><input type="checkbox" id="cvOverwriteOriginal"><span data-i18n="覆盖原文件">覆盖原文件</span></label>
               </div>
-              <div class="muted small" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按歌名搜索：先在网易云音乐搜索，仅当存在名称完全一致的结果才继续；没有完全一致结果时再在 QQ 音乐搜索，同样只接受名称完全一致的结果，仍没有则停止处理并提示失败。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。">补全信息优先读取备注中的歌曲 ID；无 ID 时按歌名搜索：先在网易云音乐搜索，仅当存在名称完全一致的结果才继续；没有完全一致结果时再在 QQ 音乐搜索，同样只接受名称完全一致的结果，仍没有则停止处理并提示失败。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。</div>
+              <div class="muted small" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。">补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。</div>
             </div>
             <div class="convert-output-row" id="convertOutputRow">
               <span class="field-label" data-i18n="输出文件夹">输出文件夹</span>

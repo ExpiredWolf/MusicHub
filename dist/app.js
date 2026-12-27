@@ -234,7 +234,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.0.51');
+  const display = formatAppVersion(v || '1.0.52');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -1401,6 +1401,8 @@ async function batchDownloadSongs(songs, label) {
   if (!songs || !songs.length) { toast(tr('没有可下载的歌曲'), 'err'); return; }
   const ok = await askConfirm(tr('确定批量下载？共{total}首，下载耗时可能较久', { total: songs.length }), tr('批量下载'));
   if (!ok) return;
+  // The whole batch keeps the settings that were effective when the user started it.
+  const batchSettings = currentSettingsSnapshot();
   const batchId = `batch-${Date.now()}-${++taskSeq}`;
   toast(tr('开始批量下载{label}：共 {n} 首', { label, n: songs.length }));
   try { await invoke('begin_download_hold'); } catch (_) {}
@@ -1409,7 +1411,7 @@ async function batchDownloadSongs(songs, label) {
     const s = songs[i];
     if (!s) continue;
     if (s.source === 'qq') state.qqSongs.set(s.mid, s); else cacheSong(s);
-    const t = enqueueSongTask(s, { batchId, batchLabel: label, number: i });
+    const t = enqueueSongTask(s, { batchId, batchLabel: label, number: i, settingsSnapshot: batchSettings });
     if (t) tasks.push(t);
   }
   const pendingConfirm = tasks.filter(t => t.status === 'confirm').length;
@@ -1842,6 +1844,7 @@ function enqueueSongTask(song, opts = {}) {
     path: '', label: '', size: 0, warning: '', degraded: false,
     prevPath: already ? (already.path || '') : '',
     batchId: opts.batchId || '', batchLabel: opts.batchLabel || '',
+    settingsSnapshot: opts.settingsSnapshot || currentSettingsSnapshot(),
     number: (Number.isInteger(opts.number) ? opts.number : null),
     completedAt: 0, createdAt: Date.now(), order,
   };
@@ -1916,7 +1919,9 @@ async function runDownloadTask(task) {
   let result;
   try {
     const args = { taskKey: task.key };
-    if (state.settings && state.settings.auto_number && Number.isInteger(task.number)) args.number = task.number;
+    const snap = task.settingsSnapshot || currentSettingsSnapshot();
+    if (snap && snap.auto_number && Number.isInteger(task.number)) args.number = task.number;
+    if (task.settingsSnapshot) args.settings = task.settingsSnapshot;
     let res;
     if (task.source === 'qq') { args.mid = task.mid; res = await invoke('qq_download', args); }
     else { args.songId = task.songId; res = await invoke('download_song', args); }
@@ -2395,6 +2400,7 @@ const MIRROR_CONTROL_MAP = {
   setLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' }, setRepairLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' }, cvLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' },
   setLyricsTranslation: { key: 'lyrics_translation', kind: 'val' }, setRepairLyricsTranslation: { key: 'lyrics_translation', kind: 'val' }, cvLyricsTranslation: { key: 'lyrics_translation', kind: 'val' },
   setRepairOverwriteOriginal: { key: 'repair_overwrite_original', kind: 'chk' }, cvOverwriteOriginal: { key: 'repair_overwrite_original', kind: 'chk' },
+  setRepairMatchMode: { key: 'repair_match_mode', kind: 'val' }, cvRepairMatchMode: { key: 'repair_match_mode', kind: 'val' },
 };
 function syncMetadataLyricsMirrors(s) {
   s = s || state.settings || {};
@@ -2405,6 +2411,7 @@ function syncMetadataLyricsMirrors(s) {
     ['lyrics_embed', s.lyrics_embed === true, 'chk', ['setLyricsEmbed', 'setRepairLyricsEmbed', 'cvLyricsEmbed']],
     ['lyrics_translation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'none', 'val', ['setLyricsTranslation', 'setRepairLyricsTranslation', 'cvLyricsTranslation']],
     ['repair_overwrite_original', s.repair_overwrite_original === true, 'chk', ['setRepairOverwriteOriginal', 'cvOverwriteOriginal']],
+    ['repair_match_mode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact', 'val', ['setRepairMatchMode', 'cvRepairMatchMode']],
   ];
   for (const [, v, kind, ids] of pairs) {
     for (const id of ids) {
@@ -2432,6 +2439,16 @@ function syncOutputDirControls(dir) {
   for (const id of ['setConvertOutputDir', 'cvOutputDir']) {
     const el = $(id); if (el) el.value = v;
   }
+}
+// Deep-copied settings snapshot taken when a task/batch starts.  Running tasks
+// keep using this snapshot even if the user changes settings in the meantime;
+// the new settings only apply to tasks started afterwards.
+function currentSettingsSnapshot() {
+  try { return JSON.parse(JSON.stringify(collectSettingsFromDom())); }
+  catch (_) { try { return JSON.parse(JSON.stringify(state.settings || {})); } catch (__) { return null; } }
+}
+function isAnyPlatformLoggedIn() {
+  return !!(state.account || state.qq);
 }
 function repairOverwriteEnabled() {
   const el = $('cvOverwriteOriginal');
@@ -2578,7 +2595,7 @@ function renderConvertRunState() {
   }
   const hint = $('convertRunHint');
   if (hint) hint.textContent = state.convert.mode === 'repair'
-    ? tr('优先读取备注中的歌曲 ID；无 ID 时按歌名搜索：先在网易云音乐搜索，无完全一致结果再搜 QQ 音乐，仅名称完全一致才继续')
+    ? tr('优先读取备注中的歌曲 ID；无 ID 时按歌名搜索（先网易云音乐，再 QQ 音乐），匹配规则按「匹配模式」')
     : tr('按所选格式与参数转码输出，不会高于最低源质量');
 }
 
@@ -2622,6 +2639,7 @@ async function commitQuickSettings() {
   s.lyrics_embed = chk('cvLyricsEmbed', s.lyrics_embed === true);
   s.lyrics_translation = ['classic', 'standard', 'none'].includes(val('cvLyricsTranslation', 'none')) ? val('cvLyricsTranslation', 'none') : 'none';
   s.repair_overwrite_original = chk('cvOverwriteOriginal', s.repair_overwrite_original === true);
+  s.repair_match_mode = val('cvRepairMatchMode', 'exact') === 'fuzzy' ? 'fuzzy' : 'exact';
   // Mirror the quick controls into the main Settings page so both places share
   // one source of truth and collectSettingsFromDom saves the same values.
   const mirror = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
@@ -2635,6 +2653,7 @@ async function commitQuickSettings() {
   mirror('setConvertOutputDir', s.convert_output_dir);
   mirror('setRepairQuality', s.repair_quality);
   mirror('setRepairOverwriteOriginal', s.repair_overwrite_original);
+  mirror('setRepairMatchMode', s.repair_match_mode);
   syncMetadataLyricsMirrors(s);
   syncOutputDirControls(s.convert_output_dir);
   updateConvertConstraints();
@@ -2709,8 +2728,16 @@ async function runConvertOrRepair() {
   if (state.convert.busy) return;
   const files = state.convert.files || [];
   if (!files.length) { toast(tr('请先导入音频文件'), 'err'); return; }
+  if (state.convert.mode === 'repair' && !isAnyPlatformLoggedIn()) {
+    toast(tr('请先登录网易云音乐或 QQ 音乐账号后再使用补全功能'), 'err');
+    return;
+  }
   await commitQuickSettings();
   const mode = state.convert.mode;
+  // Freeze the settings (and convert options) at task start: changes made while
+  // this batch is running apply to later tasks only.
+  const taskSettings = currentSettingsSnapshot();
+  const convertOptions = mode === 'convert' ? readConvertOptionsFromControls() : null;
   const targets = files.slice();
   state.convert.busy = true;
   state.convert.remaining = targets.length;
@@ -2740,18 +2767,25 @@ async function runConvertOrRepair() {
     if (statusEl) statusEl.textContent = tr('正在处理 {i}/{n}：{name}', { i: i + 1, n: targets.length, name: entry.name });
     try {
       if (mode === 'convert') {
-        const opts = readConvertOptionsFromControls();
-        const res = await invoke('convert_audio_file', { path: entry.path, options: opts });
+        const res = await invoke('convert_audio_file', { path: entry.path, options: convertOptions, settings: taskSettings });
         result.status = 'ok';
         result.path = res.path || '';
-        result.detail = tr('输出：{path}', { path: res.path || '' }) + (res.warning ? ` · ${res.warning}` : '');
+        const idText = res.source === 'qq' ? String(res.qq_mid || '') : String(res.song_id || '');
+        result.detail = tr('输出：{path}', { path: res.path || '' })
+          + (res.id_lookup === 'filled' ? ' · ' + tr('已写入歌曲 ID（{platform}）：{id}', { platform: res.song_platform || '', id: idText }) : '')
+          + (res.warning ? ` · ${res.warning}` : '');
       } else {
-        const res = await invoke('repair_audio_file', { path: entry.path });
+        const res = await invoke('repair_audio_file', { path: entry.path, settings: taskSettings });
         result.status = 'ok';
         result.path = res.path || '';
         result.lrc = res.lrc || '';
         let how = '';
-        if (res.match_method === 'title') {
+        if (res.match_method === 'fuzzy') {
+          const score = Number(res.match_score) || 0;
+          how = ' · ' + tr('按歌名模糊匹配（{platform}，相似度 {score}）：{title} - {artist}', { platform: res.song_platform || '', score: score.toFixed(2), title: res.matched_title || '', artist: res.matched_artist || '' });
+          entry.info.netease_id = res.source === 'qq' ? null : (res.song_id || null);
+          entry.info.qq_mid = res.source === 'qq' ? (res.qq_mid || '') : '';
+        } else if (res.match_method === 'title') {
           how = ' · ' + tr('按歌名精确匹配（{platform}）：{title} - {artist}', { platform: res.song_platform || '', title: res.matched_title || '', artist: res.matched_artist || '' });
           entry.info.netease_id = res.source === 'qq' ? null : (res.song_id || null);
           entry.info.qq_mid = res.source === 'qq' ? (res.qq_mid || '') : '';
@@ -2796,6 +2830,10 @@ async function runFillSongId() {
   if (state.convert.busy) return;
   const files = state.convert.files || [];
   if (!files.length) { toast(tr('请先导入音频文件'), 'err'); return; }
+  if (!isAnyPlatformLoggedIn()) {
+    toast(tr('请先登录网易云音乐或 QQ 音乐账号后再使用补全功能'), 'err');
+    return;
+  }
   await commitQuickSettings();
   const targets = files.slice();
   state.convert.busy = true;
@@ -3199,6 +3237,7 @@ function renderSettings() {
   set('setConvertOutputDir', s.convert_output_dir || '');
   set('setRepairQuality', hasOpt('setRepairQuality', s.repair_quality) ? s.repair_quality : 'default');
   set('setRepairOverwriteOriginal', s.repair_overwrite_original === true);
+  set('setRepairMatchMode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact');
   if (typeof syncConvertQuickSettings === 'function') syncConvertQuickSettings();
   const dirs = state.defaultDirs || {};
   const neDir = $('setNeDir'), qqDir = $('setQqDir');
@@ -3296,6 +3335,7 @@ function collectSettingsFromDom() {
     convert_output_dir: $('setConvertOutputDir') ? $('setConvertOutputDir').value.trim() : (cur.convert_output_dir || ''),
     repair_upgrade_audio: false,
     repair_overwrite_original: chk('setRepairOverwriteOriginal', cur.repair_overwrite_original === true),
+    repair_match_mode: (() => { const v = val('setRepairMatchMode', cur.repair_match_mode || 'exact'); return v === 'fuzzy' ? 'fuzzy' : 'exact'; })(),
     repair_quality: (() => { const v = val('setRepairQuality', cur.repair_quality || 'default'); return ['default','standard','exhigh','lossless','hires','jyeffect','sky','jymaster','dolby'].includes(v) ? v : 'default'; })(),
     netease_dir: ($('setNeDir') ? $('setNeDir').value.trim() : (cur.netease_dir || '')),
     qq_dir: ($('setQqDir') ? $('setQqDir').value.trim() : (cur.qq_dir || '')),
@@ -5808,7 +5848,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // on a touch tap (and keep them hidden until hover with a mouse).
   document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, { capture: true, passive: true });
   // Settings auto-save (no explicit save button anymore).
-  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setRepairMetaWrite', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal'].forEach(id => {
+  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setRepairMetaWrite', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -5820,7 +5860,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       autoSaveSettings(true);
     });
   });
-  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvMetaWrite', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
+  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvRepairMatchMode', 'cvMetaWrite', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
