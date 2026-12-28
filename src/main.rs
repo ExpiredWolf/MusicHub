@@ -551,6 +551,54 @@ fn invalidate_taskbar_iconic() {
     unsafe { let _ = DwmInvalidateIconicBitmaps(hwnd); }
 }
 
+/// Update the Windows taskbar progress bar.  `progress` is 0..1; `None` clears
+/// the progress overlay.  `state` may be "normal", "paused", "error" or
+/// "indeterminate".
+#[tauri::command]
+fn set_taskbar_progress(progress: Option<f64>, state: Option<String>) -> Value {
+    use windows::Win32::UI::Shell::{TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_NORMAL, TBPF_PAUSED};
+    let guard = match TASKBAR_THUMBS.lock() { Ok(g) => g, Err(e) => e.into_inner() };
+    let Some(st) = guard.as_ref() else { return json!({"ok": false}); };
+    match progress {
+        Some(p) => {
+            let flags = match state.as_deref() {
+                Some("paused") => TBPF_PAUSED,
+                Some("error") => TBPF_ERROR,
+                Some("indeterminate") => TBPF_INDETERMINATE,
+                _ => TBPF_NORMAL,
+            };
+            let permille = (p.clamp(0.0, 1.0) * 1000.0).round() as u64;
+            unsafe {
+                let _ = st.taskbar.SetProgressState(st.hwnd, flags);
+                let _ = st.taskbar.SetProgressValue(st.hwnd, permille, 1000);
+            }
+        }
+        None => {
+            unsafe { let _ = st.taskbar.SetProgressState(st.hwnd, TBPF_NOPROGRESS); }
+        }
+    }
+    json!({"ok": true})
+}
+
+/// Flash the main taskbar button to draw the user's attention (window not in
+/// the foreground).  Flashing stops automatically once the window is activated.
+#[tauri::command]
+fn flash_taskbar() -> Value {
+    let raw = TASKBAR_MAIN_HWND.load(Ordering::SeqCst);
+    if raw == 0 { return json!({"ok": false}); }
+    use windows::Win32::UI::WindowsAndMessaging::{FlashWindowEx, FLASHWINFO, FLASHW_ALL, FLASHW_TIMERNOFG};
+    let hwnd = windows::Win32::Foundation::HWND(raw as *mut core::ffi::c_void);
+    let fwi = FLASHWINFO {
+        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG,
+        uCount: 0,
+        dwTimeout: 0,
+    };
+    unsafe { let _ = FlashWindowEx(&fwi); }
+    json!({"ok": true})
+}
+
 fn paint_rounded_rect(img: &mut image::RgbaImage, cx: f32, cy: f32, half_w: f32, half_h: f32, radius: f32, color: [u8; 3], alpha: f32) {
     let (w, h) = (img.width() as i32, img.height() as i32);
     let x0 = ((cx - half_w - 2.0).floor() as i32).max(0);
@@ -1705,6 +1753,7 @@ fn save_settings(mut settings: Settings) -> Result<Settings, String> {
 }
 
 static ACTIVE_DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+static HOLD_COUNT: AtomicUsize = AtomicUsize::new(0);
 static FORCE_CLOSE: AtomicBool = AtomicBool::new(false);
 static POWER_TX: std::sync::OnceLock<std::sync::mpsc::Sender<bool>> = std::sync::OnceLock::new();
 
@@ -1755,7 +1804,7 @@ impl DownloadGuard {
             let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as usize);
             if let Some(h) = hwnd {
                 SHUTDOWN_BLOCK_HWND.store(h, Ordering::SeqCst);
-                let reason: Vec<u16> = "MusicHub 正在下载歌曲，请等待下载完成后再关机\0".encode_utf16().collect();
+                let reason: Vec<u16> = "MusicHub 正在执行任务，请等待任务完成后再关机\0".encode_utf16().collect();
                 unsafe {
                     windows_sys::Win32::System::Shutdown::ShutdownBlockReasonCreate(h as _, reason.as_ptr());
                 }
@@ -1789,12 +1838,20 @@ fn begin_download_hold(app: AppHandle, state: State<'_, AppState>) -> Value {
     if hold.is_none() {
         *hold = Some(DownloadGuard::acquire(&app));
     }
+    HOLD_COUNT.fetch_add(1, Ordering::SeqCst);
     json!({"ok": true})
 }
 
 #[tauri::command]
 fn end_download_hold(state: State<'_, AppState>) -> Value {
-    *state.download_hold.lock().unwrap() = None;
+    // Ref-counted so overlapping batches (downloads + convert/repair tools)
+    // only release the sleep/shutdown guard when every batch has finished.
+    let mut hold = state.download_hold.lock().unwrap();
+    let remaining = HOLD_COUNT.load(Ordering::SeqCst).saturating_sub(1);
+    HOLD_COUNT.store(remaining, Ordering::SeqCst);
+    if remaining == 0 {
+        *hold = None;
+    }
     json!({"ok": true})
 }
 
@@ -4770,6 +4827,7 @@ fn convert_audio_file_sync(
     settings: Settings,
     comment_override: Option<String>,
     id_lookup: &'static str,
+    cancel: &(dyn Fn() -> bool + Sync),
 ) -> Result<Value, String> {
     let src = PathBuf::from(path.trim());
     if !src.is_file() { return Err("文件不存在或不可访问".into()); }
@@ -4790,7 +4848,7 @@ fn convert_audio_file_sync(
     std::fs::create_dir_all(&parent).map_err(|e| format!("无法创建输出文件夹: {e}"))?;
     let tmp = temp_output_path(&parent, &resolved);
     let spec = media::ConvertSpec { format, sample_rate, bitrate_kbps, channels };
-    let out_info = match media::convert_audio(&ffmpeg, &src, &tmp, &info, &spec) {
+    let out_info = match media::convert_audio_with_cancel(&ffmpeg, &src, &tmp, &info, &spec, cancel) {
         Ok(i) => i,
         Err(e) => { let _ = std::fs::remove_file(&tmp); return Err(e); }
     };
@@ -4884,7 +4942,8 @@ fn convert_audio_file_sync(
 /// so the converted file can carry the platform id in its Comment tag; when
 /// nobody is logged in (or no exact match exists) the file is simply converted.
 #[tauri::command]
-async fn convert_audio_file(state: State<'_, AppState>, path: String, options: Value, settings: Option<Settings>) -> Result<Value, String> {
+async fn convert_audio_file(app: AppHandle, state: State<'_, AppState>, path: String, options: Value, settings: Option<Settings>, task_key: Option<String>) -> Result<Value, String> {
+    let _guard = DownloadGuard::acquire(&app);
     let settings = resolve_task_settings(settings);
     let src = PathBuf::from(path.trim());
     if !src.is_file() { return Err("文件不存在或不可访问".into()); }
@@ -4903,7 +4962,13 @@ async fn convert_audio_file(state: State<'_, AppState>, path: String, options: V
             Err(_) => { id_lookup = "no_match"; }
         }
     }
-    tauri::async_runtime::spawn_blocking(move || convert_audio_file_sync(path, options, settings, comment_override, id_lookup))
+    let reg_key = task_key.unwrap_or_else(|| format!("convert:{path}"));
+    let ctl = DownloadCtl::register(&reg_key);
+    let cancel = std::sync::Mutex::new(ctl.cancel);
+    tauri::async_runtime::spawn_blocking(move || {
+        let cancelled = || *cancel.lock().unwrap_or_else(|e| e.into_inner()).borrow();
+        convert_audio_file_sync(path, options, settings, comment_override, id_lookup, &cancelled)
+    })
         .await
         .map_err(|e| format!("转码线程异常: {e}"))?
 }
@@ -5193,7 +5258,8 @@ async fn find_title_match(state: &AppState, title: &str, artist_hint: &str, mode
 /// Metadata-only: the audio stream, all other tags, the file name and the file
 /// location are untouched.
 #[tauri::command]
-async fn fill_audio_id(state: State<'_, AppState>, path: String) -> Result<Value, String> {
+async fn fill_audio_id(app: AppHandle, state: State<'_, AppState>, path: String, task_key: Option<String>) -> Result<Value, String> {
+    let _guard = DownloadGuard::acquire(&app);
     let src = PathBuf::from(path.trim());
     if !src.is_file() { return Err("文件不存在或不可访问".into()); }
     if !any_platform_logged_in(&state) {
@@ -5209,7 +5275,10 @@ async fn fill_audio_id(state: State<'_, AppState>, path: String) -> Result<Value
         }));
     }
     let (title_hint, artist_hint) = audio_title_artist_for_search(&src);
+    let reg_key = task_key.unwrap_or_else(|| format!("fill:{path}"));
+    let ctl = DownloadCtl::register(&reg_key);
     let matched = find_title_match(&state, &title_hint, &artist_hint, MatchMode::Exact).await?;
+    if *ctl.cancel.borrow() { return Err("已取消".into()); }
     tagger::write_comment_only(&src, &matched.comment).map_err(|e| format!("写入歌曲 ID 备注失败: {e}"))?;
     let check = tagger::read_comment(&src).unwrap_or_default();
     if check.trim() != matched.comment.trim() {
@@ -5352,7 +5421,8 @@ fn replace_original_with_output(src: &Path, fin: &FinalizeResult) -> Result<(Pat
 }
 
 #[tauri::command]
-async fn repair_audio_file(state: State<'_, AppState>, path: String, settings: Option<Settings>) -> Result<Value, String> {
+async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: String, settings: Option<Settings>, task_key: Option<String>) -> Result<Value, String> {
+    let _guard = DownloadGuard::acquire(&app);
     let src = PathBuf::from(path.trim());
     if !src.is_file() { return Err("文件不存在或不可访问".into()); }
     if !any_platform_logged_in(&state) {
@@ -5540,10 +5610,12 @@ async fn repair_audio_file(state: State<'_, AppState>, path: String, settings: O
         }
     };
 
-    // 3) Download the fresh audio.
+    // 3) Download the fresh audio.  The download is registered with the shared
+    //    download-control registry so progress events, pause/resume and cancel
+    //    work exactly like normal download tasks.
+    let reg_key = task_key.clone().unwrap_or_else(|| format!("repair:{path}"));
+    let mut ctl = DownloadCtl::register(&reg_key);
     let part = temp_output_path(&parent, &format!("{}.part", resolved.ext));
-    let (cancel_tx, mut cancel_rx) = watch::channel(false);
-    let (pause_tx, mut pause_rx) = watch::channel(false);
     let refresh_spec = resolved.refresh.clone();
     let mut refresh = move || -> DlUrlFuture {
         let spec = refresh_spec.clone();
@@ -5565,16 +5637,36 @@ async fn repair_audio_file(state: State<'_, AppState>, path: String, settings: O
             }
         })
     };
-    let mut on_event = |_ev: &DlEvent| {};
-    let dl = stream_download_resilient(
-        media_client(), &resolved.url, resolved.referer, &part, resolved.api_size, resolved.strict_size, resolved.reject_ct, &parent,
-        &mut cancel_rx, &mut pause_rx, &mut on_event, &mut refresh,
-    ).await;
-    let _keep_channels = (cancel_tx, pause_tx);
-    match dl {
-        Ok(_) => {}
-        Err(DlError::Cancelled) => { let _ = std::fs::remove_file(&part); return Err("下载已取消".into()); }
-        Err(DlError::Fatal(msg)) => { let _ = std::fs::remove_file(&part); return Err(msg); }
+    {
+        let app_for_evt = app.clone();
+        let evt_key = task_key.clone();
+        let mut on_event = |ev: &DlEvent| {
+            let mut obj = serde_json::Map::new();
+            if let Some(k) = &evt_key { obj.insert("task_key".into(), json!(k)); }
+            obj.insert("stage".into(), json!(ev.stage));
+            obj.insert("received".into(), json!(ev.received));
+            obj.insert("total".into(), json!(ev.total));
+            obj.insert("percent".into(), json!(ev.percent));
+            obj.insert("speed".into(), json!(ev.speed));
+            obj.insert("eta".into(), ev.eta.map(|v| json!(v)).unwrap_or(Value::Null));
+            obj.insert("attempt".into(), json!(ev.attempt));
+            if let Some(d) = ev.delay_ms { obj.insert("delay_ms".into(), json!(d)); }
+            if let Some(m) = &ev.message { obj.insert("message".into(), json!(m)); }
+            if let Some(e) = &ev.error { obj.insert("error".into(), json!(e)); }
+            let _ = app_for_evt.emit("repair-progress", Value::Object(obj));
+        };
+        let dl = stream_download_resilient(
+            media_client(), &resolved.url, resolved.referer, &part, resolved.api_size, resolved.strict_size, resolved.reject_ct, &parent,
+            &mut ctl.cancel, &mut ctl.pause, &mut on_event, &mut refresh,
+        ).await;
+        match dl {
+            Ok(_) => {}
+            Err(DlError::Cancelled) => { let _ = std::fs::remove_file(&part); return Err("下载已取消".into()); }
+            Err(DlError::Fatal(msg)) => { let _ = std::fs::remove_file(&part); return Err(msg); }
+        }
+    }
+    if let Some(k) = &task_key {
+        let _ = app.emit("repair-progress", json!({"task_key": k, "stage": "processing", "percent": 100, "received": 0, "total": 0}));
     }
 
     // 4) Finalize (tags / cover / lyrics / channel standardisation / verification).
@@ -5721,7 +5813,7 @@ fn main() {
             get_liked, get_playlists, get_ne_library, ne_set_like, get_playlist_tracks, get_daily, search_songs, resolve_song, resolve_link,
             search_albums, search_artists, album_detail, artist_detail,
             download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
-            begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, app_version, system_language, pick_folder,
+            begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, set_taskbar_progress, flash_taskbar, app_version, system_language, pick_folder,
             delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file, fill_audio_id,
             qq_import, qq_status, qq_logout, qq_search, qq_daily, qq_liked, qq_set_like, qq_playlists, qq_playlist_tracks, qq_resolve, qq_download,
             qq_search_albums, qq_search_artists, qq_album_detail, qq_artist_detail,

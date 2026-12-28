@@ -321,6 +321,45 @@ fn run_ffmpeg(ffmpeg: &Path, args: &[OsString]) -> Result<std::process::Output, 
     cmd.output().map_err(|e| format!("无法启动 ffmpeg: {e}"))
 }
 
+/// Run ffmpeg while polling a cancel flag; when cancelled the child process is
+/// killed so an in-flight conversion/transcode stops promptly.
+fn run_ffmpeg_cancellable(ffmpeg: &Path, args: &[OsString], cancel: &(dyn Fn() -> bool + Sync)) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("无法启动 ffmpeg: {e}"))?;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if cancel() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("已取消".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(format!("等待 ffmpeg 失败: {e}"));
+            }
+        }
+    };
+    let mut stderr = Vec::new();
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_end(&mut stderr);
+    }
+    Ok(std::process::Output { status, stdout: Vec::new(), stderr })
+}
+
 fn last_error_line(stderr: &[u8]) -> String {
     String::from_utf8_lossy(stderr)
         .lines()
@@ -709,6 +748,19 @@ pub fn resolve_convert_format(format: &str, info: &AudioInfo) -> Result<&'static
 /// Explicit lossless output is rejected for lossy sources; sample rate and
 /// bitrate may never exceed the source.
 pub fn convert_audio(ffmpeg: &Path, src: &Path, dst: &Path, info: &AudioInfo, spec: &ConvertSpec) -> Result<AudioInfo, String> {
+    convert_audio_with_cancel(ffmpeg, src, dst, info, spec, &|| false)
+}
+
+/// Same as [`convert_audio`] but polls `cancel` while ffmpeg runs and kills
+/// the process (returning "已取消") when the task is stopped.
+pub fn convert_audio_with_cancel(
+    ffmpeg: &Path,
+    src: &Path,
+    dst: &Path,
+    info: &AudioInfo,
+    spec: &ConvertSpec,
+    cancel: &(dyn Fn() -> bool + Sync),
+) -> Result<AudioInfo, String> {
     let explicit_format = !matches!(spec.format.as_str(), "auto" | "");
     let format = resolve_convert_format(&spec.format, info)?;
     if explicit_format && matches!(format, "flac" | "wav") && !info.is_lossless_codec() {
@@ -797,7 +849,7 @@ pub fn convert_audio(ffmpeg: &Path, src: &Path, dst: &Path, info: &AudioInfo, sp
         _ => return Err("不支持的输出格式".into()),
     }
     args.push(dst.as_os_str().to_os_string());
-    let out = run_ffmpeg(ffmpeg, &args)?;
+    let out = run_ffmpeg_cancellable(ffmpeg, &args, cancel)?;
     if !out.status.success() {
         return Err(format!("转码失败: {}", last_error_line(&out.stderr)));
     }
