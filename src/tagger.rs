@@ -601,6 +601,15 @@ mod tests {
             // Metadata disabled: all tags stripped, only sanitised lyrics remain.
             write_tags(&path, &meta, None, Some(lyrics), false).unwrap();
             verify_tags(&path, "", false, true, COVER_MAX_SIDE, None).unwrap();
+            // Cover is independent from text metadata: cover only (no title/artist/album).
+            write_tags_ext(&path, &meta, Some(&cover), None, false, None).unwrap();
+            verify_tags(&path, "", true, false, COVER_MAX_SIDE, None).unwrap();
+            {
+                let tagged = lofty::read_from_path(&path).unwrap();
+                let tag = tagged.primary_tag().unwrap();
+                assert!(tag.title().map(|c| c.to_string()).unwrap_or_default().is_empty(), "{name}: title written with metadata off");
+                assert_eq!(tag.pictures().len(), 1, "{name}: cover missing with metadata off");
+            }
             // Metadata and embedded lyrics both disabled → tag-free file is valid.
             write_tags(&path, &meta, None, None, false).unwrap();
             verify_tags(&path, "", false, false, COVER_MAX_SIDE, None).unwrap();

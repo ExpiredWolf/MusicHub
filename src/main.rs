@@ -1332,10 +1332,17 @@ struct Settings {
     /// "default" (默认 / 最高质量，服务器下发为准) or a platform quality tier.
     netease_quality: String,
     qq_quality: String,
-    /// Global metadata toggle (title/artist/album/cover).  Independent from lyrics.
+    /// Global text-metadata toggle (title/artist/album/comment).  Independent
+    /// from lyrics and from the separate cover toggles below.
     metadata_write: bool,
+    /// Download cover toggle: embed the album cover in downloaded songs,
+    /// independent from text metadata.  Defaults to on.
+    write_cover: bool,
+    /// Repair cover toggle ("补全封面"): embed the album cover in files produced
+    /// by Repair, independent from the download cover toggle.  Defaults to on.
+    repair_cover: bool,
     /// High-quality cover: fetch highest resolution and write a standard JPEG
-    /// without the 500×500 cap.  Requires metadata_write.
+    /// without the 500×500 cap.  Checking it auto-enables the cover toggles.
     hq_cover: bool,
     /// Cover side limit when hq_cover is off: 500 (default) or 300 (device preset);
     /// 0 means presets request no cover at all.
@@ -1398,6 +1405,8 @@ impl Default for Settings {
             netease_quality: "default".into(),
             qq_quality: "default".into(),
             metadata_write: true,
+            write_cover: true,
+            repair_cover: true,
             hq_cover: false,
             cover_limit: tagger::COVER_MAX_SIDE,
             channels: "original".into(),
@@ -1443,6 +1452,14 @@ const QQ_QUALITY_VALUES: &[&str] = &[
     "default", "AI00", "Q000", "Q001", "Q003", "DT03", "D004", "TL01", "F000",
     "O801", "O800", "O600", "O400", "M800", "M500", "C600", "C400", "C200",
 ];
+
+/// Resolve whether an embedded cover should be fetched and its side cap.
+/// `cover_enabled` is the independent download / repair cover toggle; 0 means
+/// no cover, `hq_cover` lifts the cap to the HQ limit regardless of cover_limit.
+fn resolve_cover_plan(cover_enabled: bool, hq_cover: bool, cover_limit: u32) -> Option<u32> {
+    let cap = if hq_cover { tagger::HQ_COVER_MAX_SIDE } else { cover_limit };
+    if cover_enabled && cap > 0 { Some(cap) } else { None }
+}
 
 fn validate_settings(s: &mut Settings) -> bool {
     let mut changed = false;
@@ -1520,6 +1537,24 @@ fn load_settings() -> Settings {
                 }
                 if !o.contains_key("hq_cover") { o.insert("hq_cover".into(), json!(false)); changed = true; }
                 if !o.contains_key("cover_limit") { o.insert("cover_limit".into(), json!(tagger::COVER_MAX_SIDE)); changed = true; }
+                // One-time migration: the separate cover toggles (download /
+                // repair) inherit the old effective cover behaviour (cover was
+                // embedded only when metadata was written and a cover cap > 0
+                // existed or HQ cover was on).  Existing explicit values stay.
+                if !o.contains_key("write_cover") || !o.contains_key("repair_cover") {
+                    let meta = o.get("metadata_write").and_then(|x| x.as_bool()).unwrap_or(true);
+                    let hq = o.get("hq_cover").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let lim = o.get("cover_limit").and_then(|x| x.as_u64()).unwrap_or(tagger::COVER_MAX_SIDE as u64);
+                    let old_cover = meta && (hq || lim > 0);
+                    if !o.contains_key("write_cover") {
+                        o.insert("write_cover".into(), json!(old_cover));
+                        changed = true;
+                    }
+                    if !o.contains_key("repair_cover") {
+                        o.insert("repair_cover".into(), json!(old_cover));
+                        changed = true;
+                    }
+                }
                 if !o.contains_key("channels") { o.insert("channels".into(), json!("original")); changed = true; }
                 if !o.contains_key("device_preset") { o.insert("device_preset".into(), json!("default")); changed = true; }
                 if !o.contains_key("theme") { o.insert("theme".into(), json!("system")); changed = true; }
@@ -3486,7 +3521,10 @@ fn finalize_and_standardize(req: FinalizeRequest) -> Result<FinalizeResult, Stri
     } else {
         None
     };
-    let expect_cover = req.write_metadata && req.cover.is_some();
+    // Covers are controlled by their own toggle; they are written independently
+    // of text metadata (`write_tags_ext` writes a non-empty cover even when
+    // `write_meta` is false), so verification must expect them whenever present.
+    let expect_cover = req.cover.is_some();
     if let Err(e) = tagger::write_tags_ext(&candidate, &req.meta, req.cover.as_deref(), embed, req.write_metadata, req.comment.as_deref()) {
         let _ = std::fs::remove_file(&candidate);
         return Err(format!("写入标准元数据失败: {e}"));
@@ -3558,7 +3596,8 @@ async fn download_song(
     let requested_quality = settings.netease_quality.clone();
     let write_metadata = settings.metadata_write;
     let hq_cover = settings.hq_cover;
-    let cover_limit = settings.cover_limit;
+    let cover_cap = resolve_cover_plan(settings.write_cover, hq_cover, settings.cover_limit).unwrap_or(0);
+    let want_cover = cover_cap > 0;
     let channel_limit = media::ChannelLimit::from_setting(&settings.channels);
     let want_sidecar = settings.lyrics_sidecar;
     let want_embed = settings.lyrics_embed;
@@ -3664,8 +3703,6 @@ async fn download_song(
             Err(e) => notes.push(format!("歌词获取失败: {e}")),
         }
     }
-    let cover_cap: u32 = if hq_cover { tagger::HQ_COVER_MAX_SIDE } else { cover_limit };
-    let want_cover = write_metadata && cover_cap > 0;
     let cover: Option<Vec<u8>> = if want_cover {
         if pic_url.trim().is_empty() {
             notes.push("缺少封面地址".into());
@@ -4006,7 +4043,8 @@ async fn qq_download(
     let requested_quality = settings.qq_quality.clone();
     let write_metadata = settings.metadata_write;
     let hq_cover = settings.hq_cover;
-    let cover_limit = settings.cover_limit;
+    let cover_cap = resolve_cover_plan(settings.write_cover, hq_cover, settings.cover_limit).unwrap_or(0);
+    let want_cover = cover_cap > 0;
     let channel_limit = media::ChannelLimit::from_setting(&settings.channels);
     let want_sidecar = settings.lyrics_sidecar;
     let want_embed = settings.lyrics_embed;
@@ -4105,8 +4143,6 @@ async fn qq_download(
             Err(e) => notes.push(format!("歌词获取失败: {e}")),
         }
     }
-    let cover_cap: u32 = if hq_cover { tagger::HQ_COVER_MAX_SIDE } else { cover_limit };
-    let want_cover = write_metadata && cover_cap > 0;
     let cover: Option<Vec<u8>> = if want_cover {
         // Try the largest QQ cover first (R1200 → R800 → R500); normalise to a
         // square JPEG with side ≤ cover_cap (HQ cover lifts the 500 px cap).
@@ -5468,13 +5504,12 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
 
     let write_metadata = settings.metadata_write;
     let hq_cover = settings.hq_cover;
-    let cover_limit = settings.cover_limit;
+    let cover_cap = resolve_cover_plan(settings.repair_cover, hq_cover, settings.cover_limit).unwrap_or(0);
+    let want_cover = cover_cap > 0;
     let want_sidecar = settings.lyrics_sidecar;
     let want_embed = settings.lyrics_embed;
     let translation_mode = lyrics::TranslationMode::from_setting(&settings.lyrics_translation);
     let channel_limit = media::ChannelLimit::from_setting(&settings.channels);
-    let cover_cap: u32 = if hq_cover { tagger::HQ_COVER_MAX_SIDE } else { cover_limit };
-    let want_cover = write_metadata && cover_cap > 0;
     let want_lyrics = want_sidecar || want_embed;
     let overwrite_original = settings.repair_overwrite_original;
     let src_parent = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
@@ -5958,6 +5993,17 @@ mod fuzzy_match_tests {
         assert!(login_available("", true));
         let d = Settings::default();
         assert_eq!(d.repair_match_mode, "exact");
+        assert!(d.metadata_write && d.write_cover && d.repair_cover);
+        assert!(!d.hq_cover && d.cover_limit == 500);
+        // Independent cover toggles: disabling cover skips it even with HQ on;
+        // HQ lifts the cap regardless of cover_limit (pen preset used to store 0).
+        assert_eq!(resolve_cover_plan(true, false, 500), Some(500));
+        assert_eq!(resolve_cover_plan(true, false, 300), Some(300));
+        assert_eq!(resolve_cover_plan(false, false, 500), None);
+        assert_eq!(resolve_cover_plan(true, true, 0), Some(tagger::HQ_COVER_MAX_SIDE));
+        assert_eq!(resolve_cover_plan(true, true, 500), Some(tagger::HQ_COVER_MAX_SIDE));
+        assert_eq!(resolve_cover_plan(false, true, 0), None);
+        assert_eq!(resolve_cover_plan(true, false, 0), None);
         let mut s = d.clone();
         s.repair_match_mode = "bogus".into();
         validate_settings(&mut s);

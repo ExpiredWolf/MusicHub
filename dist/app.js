@@ -250,7 +250,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.0.53');
+  const display = formatAppVersion(v || '1.0.54');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -2636,12 +2636,13 @@ function renderConvertFileList() {
 }
 
 function convertQuickMetaDeps() {
-  const meta = $('cvMetaWrite'); const hq = $('cvHqCover');
-  if (meta && hq) hq.disabled = !meta.checked;
+  // Cover toggles are independent from text metadata; checking High-quality
+  // album cover auto-enables the cover switches in the change handlers.
 }
 
 const MIRROR_CONTROL_MAP = {
   setMetadataWrite: { key: 'metadata_write', kind: 'chk' }, setRepairMetaWrite: { key: 'metadata_write', kind: 'chk' }, cvMetaWrite: { key: 'metadata_write', kind: 'chk' },
+  setWriteCover: { key: 'write_cover', kind: 'chk' }, setRepairCover: { key: 'repair_cover', kind: 'chk' }, cvRepairCover: { key: 'repair_cover', kind: 'chk' },
   setHqCover: { key: 'hq_cover', kind: 'chk' }, setRepairHqCover: { key: 'hq_cover', kind: 'chk' }, cvHqCover: { key: 'hq_cover', kind: 'chk' },
   setLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' }, setRepairLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' }, cvLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' },
   setLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' }, setRepairLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' }, cvLyricsEmbed: { key: 'lyrics_embed', kind: 'chk' },
@@ -2653,6 +2654,8 @@ function syncMetadataLyricsMirrors(s) {
   s = s || state.settings || {};
   const pairs = [
     ['metadata_write', s.metadata_write !== false, 'chk', ['setMetadataWrite', 'setRepairMetaWrite', 'cvMetaWrite']],
+    ['write_cover', s.write_cover !== false, 'chk', ['setWriteCover']],
+    ['repair_cover', s.repair_cover !== false, 'chk', ['setRepairCover', 'cvRepairCover']],
     ['hq_cover', s.hq_cover === true, 'chk', ['setHqCover', 'setRepairHqCover', 'cvHqCover']],
     ['lyrics_sidecar', s.lyrics_sidecar !== false, 'chk', ['setLyricsSidecar', 'setRepairLyricsSidecar', 'cvLyricsSidecar']],
     ['lyrics_embed', s.lyrics_embed === true, 'chk', ['setLyricsEmbed', 'setRepairLyricsEmbed', 'cvLyricsEmbed']],
@@ -2677,6 +2680,12 @@ function handleMirrorControlChange(sourceId) {
   const v = info.kind === 'chk' ? !!el.checked : el.value;
   const s = state.settings || (state.settings = {});
   s[info.key] = v;
+  // Checking High-quality album cover auto-checks Write cover / Repair cover
+  // (the user's own download or repair cover choices stay independent afterwards).
+  if (info.key === 'hq_cover' && v === true) {
+    s.write_cover = true;
+    s.repair_cover = true;
+  }
   syncMetadataLyricsMirrors(s);
   autoSaveSettings(true);
   return true;
@@ -3004,6 +3013,7 @@ async function commitQuickSettings() {
   s.convert_output_dir = $('cvOutputDir') ? $('cvOutputDir').value.trim() : (s.convert_output_dir || '');
   s.repair_quality = REPAIR_QUALITY_VALUES.includes(val('cvRepairQuality', 'default')) ? val('cvRepairQuality', 'default') : 'default';
   s.metadata_write = chk('cvMetaWrite', s.metadata_write !== false);
+  s.repair_cover = chk('cvRepairCover', s.repair_cover !== false);
   s.hq_cover = chk('cvHqCover', s.hq_cover === true);
   s.lyrics_sidecar = chk('cvLyricsSidecar', s.lyrics_sidecar !== false);
   s.lyrics_embed = chk('cvLyricsEmbed', s.lyrics_embed === true);
@@ -3741,18 +3751,9 @@ function applyThemeSetting() {
   document.documentElement.style.colorScheme = theme;
 }
 function syncSettingsDependencies() {
-  const metaEl = $('setMetadataWrite');
-  const hqEl = $('setHqCover');
-  const row = $('rowHqCover');
-  if (!metaEl || !hqEl) return;
-  const on = !!metaEl.checked;
-  hqEl.disabled = !on;
-  if (row) row.classList.toggle('is-disabled', !on);
-  const sw = hqEl.closest && hqEl.closest('label.switch');
-  if (sw) {
-    sw.classList.toggle('is-disabled', !on);
-    sw.title = on ? '' : tr('元数据写入未开启');
-  }
+  // Write metadata / Write cover / Repair cover are independent switches;
+  // High-quality album cover is always clickable and auto-checks the cover
+  // switches when enabled.
 }
 function applySettingsTab() {
   const tab = ['download', 'tools', 'playback'].includes(state.settingsTab) ? state.settingsTab : 'download';
@@ -3774,6 +3775,8 @@ function renderSettings() {
   set('setQqQuality', hasOpt('setQqQuality', s.qq_quality) ? s.qq_quality : 'default');
   set('setChannels', ['original', 'stereo', 'mono'].includes(s.channels) ? s.channels : 'original');
   set('setMetadataWrite', s.metadata_write !== false);
+  set('setWriteCover', s.write_cover !== false);
+  set('setRepairCover', s.repair_cover !== false);
   set('setHqCover', s.hq_cover === true);
   set('setLyricsSidecar', s.lyrics_sidecar !== false);
   set('setLyricsEmbed', s.lyrics_embed === true);
@@ -3824,6 +3827,8 @@ function applyDevicePreset(preset) {
     setVal('setQqQuality', 'M800');
     setVal('setChannels', 'stereo');
     setChk('setMetadataWrite', true);
+    setChk('setWriteCover', true);
+    setChk('setRepairCover', true);
     setChk('setHqCover', false);
     s.cover_limit = 300;
     setChk('setLyricsSidecar', true);
@@ -3834,6 +3839,8 @@ function applyDevicePreset(preset) {
     setVal('setQqQuality', 'M800');
     setVal('setChannels', 'stereo');
     setChk('setMetadataWrite', false);
+    setChk('setWriteCover', false);
+    setChk('setRepairCover', false);
     setChk('setHqCover', false);
     s.cover_limit = 0;
     setChk('setLyricsSidecar', false);
@@ -3844,8 +3851,10 @@ function applyDevicePreset(preset) {
     setVal('setQqQuality', 'Q000');
     setVal('setChannels', 'stereo');
     setChk('setMetadataWrite', true);
-    setChk('setHqCover', false);
-    s.cover_limit = 0;
+    setChk('setWriteCover', true);
+    setChk('setRepairCover', true);
+    setChk('setHqCover', true);
+    s.cover_limit = 500;
     setChk('setLyricsSidecar', true);
     setVal('setLyricsTranslation', 'none');
     setChk('setLyricsEmbed', false);
@@ -3855,6 +3864,8 @@ function applyDevicePreset(preset) {
     setVal('setQqQuality', 'default');
     setVal('setChannels', 'original');
     setChk('setMetadataWrite', true);
+    setChk('setWriteCover', true);
+    setChk('setRepairCover', true);
     setChk('setHqCover', false);
     s.cover_limit = 500;
     setChk('setLyricsSidecar', true);
@@ -3879,6 +3890,8 @@ function collectSettingsFromDom() {
   return Object.assign({}, cur, {
     netease_quality: neQ || 'default', qq_quality: qqQ || 'default',
     metadata_write: chk('setMetadataWrite', cur.metadata_write !== false),
+    write_cover: chk('setWriteCover', cur.write_cover !== false),
+    repair_cover: chk('setRepairCover', cur.repair_cover !== false),
     hq_cover: chk('setHqCover', !!cur.hq_cover),
     cover_limit: [0, 300, 500].includes(Number(cur.cover_limit)) ? Number(cur.cover_limit) : 500,
     channels: val('setChannels', cur.channels || 'original') || 'original',
@@ -6411,7 +6424,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // on a touch tap (and keep them hidden until hover with a mouse).
   document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, { capture: true, passive: true });
   // Settings auto-save (no explicit save button anymore).
-  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setRepairMetaWrite', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
+  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairMetaWrite', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -6423,10 +6436,20 @@ window.addEventListener('DOMContentLoaded', async () => {
       autoSaveSettings(true);
     });
   });
-  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvRepairMatchMode', 'cvMetaWrite', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
+  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvRepairMatchMode', 'cvMetaWrite', 'cvRepairCover', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
+      // Checking High-quality album cover auto-checks Repair cover (and the
+      // download cover toggle so HQ cover works everywhere it is enabled).
+      if (id === 'cvHqCover' && el.checked) {
+        for (const coverId of ['cvRepairCover', 'setRepairCover', 'setWriteCover']) {
+          const c = $(coverId); if (c) c.checked = true;
+        }
+        state.settings = state.settings || {};
+        state.settings.write_cover = true;
+        state.settings.repair_cover = true;
+      }
       if (id === 'cvMetaWrite') convertQuickMetaDeps();
       commitQuickSettings();
     });

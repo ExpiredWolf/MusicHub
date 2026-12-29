@@ -244,6 +244,10 @@
                 <label class="settings-row-label" for="setMetadataWrite" data-i18n="元数据写入">元数据写入</label>
                 <label class="switch"><input type="checkbox" id="setMetadataWrite"><span class="switch-slider"></span></label>
               </div>
+              <div class="settings-row">
+                <label class="settings-row-label" for="setWriteCover" data-i18n="写入封面">写入封面</label>
+                <label class="switch"><input type="checkbox" id="setWriteCover"><span class="switch-slider"></span></label>
+              </div>
               <div class="settings-row settings-row-top" id="rowHqCover">
                 <div class="settings-row-text">
                   <div class="settings-row-title-line">
@@ -365,6 +369,22 @@
               </div>
             </div>
           </section>
+
+          <section class="settings-group">
+            <h3 class="settings-l2" data-i18n="快捷设置">快捷设置</h3>
+            <div class="settings-group-body">
+              <div class="settings-row settings-row-top">
+                <label class="settings-row-label" for="setDevicePreset" data-i18n="设备预设">设备预设</label>
+                <select id="setDevicePreset" class="select settings-control">
+                  <option value="mp3" data-i18n="普通 MP3">普通 MP3</option>
+                  <option value="pen" data-i18n="点读笔">点读笔</option>
+                  <option value="bbk" data-i18n="步步高词典笔">步步高词典笔</option>
+                  <option value="default" data-i18n="默认">默认</option>
+                </select>
+              </div>
+              <div class="settings-row-desc" data-i18n="设备预设只是一键调整下载相关设置到预设值，不会锁定，用户仍可自行调整。预设不改动保存位置以及主题色等无关信息。">设备预设只是一键调整下载相关设置到预设值，不会锁定，用户仍可自行调整。预设不改动保存位置以及主题色等无关信息。</div>
+            </div>
+          </section>
         </div>
         <div class="settings-pane hidden" data-settings-pane="tools">
           <section class="settings-group">
@@ -477,6 +497,10 @@
                 <label class="switch"><input type="checkbox" id="setRepairMetaWrite"><span class="switch-slider"></span></label>
               </div>
               <div class="settings-row">
+                <label class="settings-row-label" for="setRepairCover" data-i18n="补全封面">补全封面</label>
+                <label class="switch"><input type="checkbox" id="setRepairCover"><span class="switch-slider"></span></label>
+              </div>
+              <div class="settings-row">
                 <label class="settings-row-label" for="setRepairHqCover" data-i18n="高质量专辑封面">高质量专辑封面</label>
                 <label class="switch"><input type="checkbox" id="setRepairHqCover"><span class="switch-slider"></span></label>
               </div>
@@ -496,7 +520,7 @@
                 <label class="settings-row-label" for="setRepairLyricsEmbed" data-i18n="歌词写入">歌词写入</label>
                 <label class="switch"><input type="checkbox" id="setRepairLyricsEmbed"><span class="switch-slider"></span></label>
               </div>
-              <div class="settings-row-desc" data-i18n="补全信息与下载共用「元数据 / 歌词」配置项，修改任意一处会自动同步。">补全信息与下载共用「元数据 / 歌词」配置项，修改任意一处会自动同步。</div>
+              <div class="settings-row-desc" data-i18n="补全信息与下载共用「元数据写入」「高质量专辑封面」与歌词配置，修改任意一处会自动同步；「写入封面」仅用于下载，「补全封面」仅用于补全信息，勾选「高质量专辑封面」时会自动勾选这两个封面开关。">补全信息与下载共用「元数据写入」「高质量专辑封面」与歌词配置，修改任意一处会自动同步；「写入封面」仅用于下载，「补全封面」仅用于补全信息，勾选「高质量专辑封面」时会自动勾选这两个封面开关。</div>
             </div>
           </section>
         </div>
@@ -555,28 +579,13 @@
               </div>
             </div>
           </section>
-          <section class="settings-group">
-            <h3 class="settings-l2" data-i18n="快捷设置">快捷设置</h3>
-            <div class="settings-group-body">
-              <div class="settings-row settings-row-top">
-                <label class="settings-row-label" for="setDevicePreset" data-i18n="设备预设">设备预设</label>
-                <select id="setDevicePreset" class="select settings-control">
-                  <option value="mp3" data-i18n="普通 MP3">普通 MP3</option>
-                  <option value="pen" data-i18n="点读笔">点读笔</option>
-                  <option value="bbk" data-i18n="步步高词典笔">步步高词典笔</option>
-                  <option value="default" data-i18n="默认">默认</option>
-                </select>
-              </div>
-              <div class="settings-row-desc" data-i18n="设备预设只是一键调整下载相关设置到预设值，不会锁定，用户仍可自行调整。预设不改动保存位置以及主题色等无关信息。">设备预设只是一键调整下载相关设置到预设值，不会锁定，用户仍可自行调整。预设不改动保存位置以及主题色等无关信息。</div>
-            </div>
-          </section>
         </div>
       </div>
       <div class="panel settings-note">
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.0.53</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.0.54</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
@@ -713,6 +722,7 @@
                 </div>
                 <div class="convert-quick-checks">
                   <label class="convert-check"><input type="checkbox" id="cvMetaWrite"><span data-i18n="元数据写入">元数据写入</span></label>
+                  <label class="convert-check"><input type="checkbox" id="cvRepairCover"><span data-i18n="补全封面">补全封面</span></label>
                   <label class="convert-check"><input type="checkbox" id="cvHqCover"><span data-i18n="高质量专辑封面">高质量专辑封面</span></label>
                   <label class="convert-check"><input type="checkbox" id="cvLyricsSidecar"><span data-i18n="下载歌词文件">下载歌词文件</span></label>
                   <label class="convert-check"><input type="checkbox" id="cvLyricsEmbed"><span data-i18n="歌词写入">歌词写入</span></label>
