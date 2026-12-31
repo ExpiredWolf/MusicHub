@@ -12,12 +12,27 @@ assert.equal(ctx.spectrumLevel(-Infinity), 0);
 assert.equal(ctx.spectrumLevel(-100), 0);
 assert.ok(ctx.spectrumLevel(-30) > ctx.spectrumLevel(-60));
 assert.equal(ctx.spectrumLevel(0), 1);
-function simulate(fps) {
-  let value = 0;
-  for (let i = 0; i < fps; i++) value = ctx.spectrumFollow(value, 1, 1 / fps, 0.035, 0.14);
-  for (let i = 0; i < fps / 2; i++) value = ctx.spectrumFollow(value, 0, 1 / fps, 0.035, 0.14);
-  return value;
+function simulate(fps, mono = false) {
+  const bands = 32;
+  const sp = { bands };
+  for (const key of ['targetL', 'targetR', 'curL', 'curR']) sp[key] = new Float32Array(bands);
+  sp.targetL[5] = 1;
+  if (!mono) sp.targetR[5] = 1;
+  for (let i = 0; i < fps / 10; i++) ctx.followSpectrumBands(sp, 1 / fps);
+  assert.ok(sp.curL[5] > .45 && sp.curL[5] > sp.curL[4]);
+  assert.equal(sp.curL[4], sp.curL[6]);
+  assert.equal(sp.curR[5], 0);
+  assert.ok(sp.curR[26] > .37);
+  if (!mono) assert.deepEqual(sp.curL, sp.curR.slice().reverse());
+  sp.targetL.fill(0);
+  sp.targetR.fill(0);
+  for (let i = 0; i < fps / 10; i++) ctx.followSpectrumBands(sp, 1 / fps);
+  const tail = sp.curL[5];
+  assert.ok(tail > .1 && tail < .2);
+  for (let i = 0; i < fps; i++) ctx.followSpectrumBands(sp, 1 / fps);
+  assert.ok(Math.max(...sp.curL, ...sp.curR) < .00001);
+  return tail;
 }
 assert.ok(Math.abs(simulate(30) - simulate(60)) < 1e-6);
-assert.ok(ctx.spectrumFollow(0, 1, 1 / 60, 0.035, 0.14) > 0.3);
+assert.ok(Math.abs(simulate(60) - simulate(120, true)) < 1e-6);
 console.log('spectrum dynamics: ok');
