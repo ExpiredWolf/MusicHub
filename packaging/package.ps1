@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param([switch]$SkipInstall)
+$ErrorActionPreference = "Stop"
 $pkg = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $pkg
 $release = Join-Path $root "target\release"
@@ -19,8 +20,10 @@ $version4 = "{0}.{1}.{2}.0" -f $verMajor, $verMinor, $verPatch
 $portableOut = Join-Path $desktop ("MusicHub-独立运行版-{0}" -f $versionDisplay)
 $installerOut = Join-Path $desktop ("MusicHub-Setup-{0}.exe" -f $versionDisplay)
 $installerLiteOut = Join-Path $desktop ("MusicHub-Setup-{0}-Lite.exe" -f $versionDisplay)
-foreach ($output in @($portableOut, $installerOut, $installerLiteOut)) {
-    if (Test-Path -LiteralPath $output) { throw "Output already exists; preserve it and choose a new version: $output" }
+# Installer filenames are replaced only after both new installers have built.
+# Do not delete or overwrite an existing portable folder.
+if (Test-Path -LiteralPath $portableOut) {
+    $portableOut = Join-Path $desktop ("MusicHub-独立运行版-{0}-{1}" -f $versionDisplay, [guid]::NewGuid().ToString("N").Substring(0, 8))
 }
 $gccCmd = Get-Command gcc -ErrorAction SilentlyContinue
 $gcc = if ($gccCmd) { $gccCmd.Source } elseif (Test-Path "C:\MinGW64\bin\gcc.exe") { "C:\MinGW64\bin\gcc.exe" } else { throw "gcc not found in PATH" }
@@ -50,6 +53,8 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Failed to patch import" }
 Copy-Item $loader (Join-Path $stage "WebView2Loader.dll")
 Copy-Item $shim (Join-Path $stage "musichub_prng.dll")
+Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination (Join-Path $stage "LICENSE.txt")
+Copy-Item -LiteralPath (Join-Path $root "THIRD_PARTY_NOTICES.md") -Destination (Join-Path $stage "THIRD_PARTY_NOTICES.md")
 
 # App-local Universal CRT (10.0.19041.789, downlevel-compatible official redistributable
 # files: ucrtbase.dll + api-ms-win-crt-* forwarders). Required for Windows 8.1 systems
@@ -179,6 +184,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      （补全信息设置与任务页快捷设置）两个独立封面开关；「点读笔」预设改为写入高质量专辑封面；勾选「高质量专辑封面」
      时自动勾选这两个封面开关；设备预设移至设置「下载」页底部。
      v1.0.55 保护已有歌词文件、修复重新开启封面后不生效的问题，并加固设置自动保存。
+     v1.1.00 重新设计音乐工作台界面，提供深浅主题与首页快捷入口；保留已有功能和个人数据。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 
@@ -270,8 +276,34 @@ function Build-Installer($nsiPath, $stagePath, $outFile, $includeRuntime) {
 }
 $fullNsiPath = Join-Path $stageRoot "setup.generated.nsi"
 $liteNsiPath = Join-Path $stageRoot "setup-lite.generated.nsi"
-Build-Installer $fullNsiPath $stage $installerOut 1
-Build-Installer $liteNsiPath $stageLite $installerLiteOut 0
+$fullBuilt = Join-Path $stageRoot ("MusicHub-Setup-{0}.exe" -f $versionDisplay)
+$liteBuilt = Join-Path $stageRoot ("MusicHub-Setup-{0}-Lite.exe" -f $versionDisplay)
+Build-Installer $fullNsiPath $stage $fullBuilt 1
+Build-Installer $liteNsiPath $stageLite $liteBuilt 0
+Copy-Item -LiteralPath $fullBuilt -Destination $installerOut -Force
+Copy-Item -LiteralPath $liteBuilt -Destination $installerLiteOut -Force
+if ((Get-FileHash -LiteralPath $fullBuilt -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $installerOut -Algorithm SHA256).Hash -or
+    (Get-FileHash -LiteralPath $liteBuilt -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $installerLiteOut -Algorithm SHA256).Hash) {
+    throw "Installer copy verification failed."
+}
+if (-not $SkipInstall) {
+    $installDir = Join-Path $env:LOCALAPPDATA "Programs\MusicHub"
+    $setup = Start-Process -FilePath $installerOut -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+    if ($setup.ExitCode -ne 0) { throw "MusicHub installation failed: $($setup.ExitCode)" }
+    $installedExe = Join-Path $installDir "MusicHub.exe"
+    if (-not (Test-Path -LiteralPath $installedExe) -or
+        (Get-Item -LiteralPath $installedExe).VersionInfo.FileVersion -ne $versionDisplay) {
+        throw "Installed MusicHub version did not match $versionDisplay."
+    }
+}
+# Retire only MusicHub's versioned installer files after successful packaging
+# and, unless skipped, a successful upgrade. Portable folders are untouched.
+Get-ChildItem -LiteralPath $desktop -File | Where-Object {
+    if ($_.Name -match '^MusicHub-Setup-v(\d+)\.(\d+)\.(\d+)(?:-Lite)?\.exe$') {
+        $candidateVersion = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+        $candidateVersion -lt [version]::new($verMajor, $verMinor, $verPatch)
+    } else { $false }
+} | Remove-Item -Force
 
 function Get-DirSize($dir) {
     (Get-ChildItem -LiteralPath $dir -Recurse -File | Measure-Object -Property Length -Sum).Sum

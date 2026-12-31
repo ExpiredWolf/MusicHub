@@ -250,13 +250,40 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.0.55');
+  const display = formatAppVersion(v || '1.1.0');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
   const about = $('aboutVersion');
   if (about) about.textContent = display;
 }
+
+async function refreshSystemAccent() {
+  try {
+    const value = await invoke('system_accent_color');
+    if (!/^#[0-9a-f]{6}$/i.test(value || '')) return;
+    const rgb = [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16));
+    const luminance = c => {
+      const v = c.map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+      return .2126 * v[0] + .7152 * v[1] + .0722 * v[2];
+    };
+    const l = luminance(rgb);
+    const ink = (l + .05) / .05 >= 4.5 ? '#000000' : '#ffffff';
+    const light = document.documentElement.dataset.theme === 'light';
+    const bg = light ? [233, 233, 233] : [48, 48, 48];
+    const contrast = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    let text = rgb.slice();
+    const toward = light ? 0 : 255;
+    while (contrast(luminance(text), luminance(bg)) < 4.5 && text.some(x => x !== toward)) {
+      text = text.map(x => light ? Math.max(0, x - 5) : Math.min(255, x + 5));
+    }
+    const css = document.documentElement.style;
+    css.setProperty('--studio-highlight', value);
+    css.setProperty('--studio-ink', ink);
+    css.setProperty('--studio-accent-text', `rgb(${text.join(',')})`);
+  } catch (_) {}
+}
+window.addEventListener('focus', refreshSystemAccent);
 
 // ==================== Language / localization ====================
 const SETTINGS_NOTE_KEY = '两个平台默认分别保存到系统「音乐」文件夹下的「Music_Hub/Netease_Download」和「Music_Hub/QQ_Music_Download」，安装程序与应用启动时会自动创建；点击下载位置文本框可直接选择文件夹，右侧「打开」可查看目录。所有设置修改后会自动保存。下载整理采用兼容模式：标签按标准写入（MP3 使用 ID3v2.3，FLAC / Ogg Vorbis 使用 Vorbis Comments，M4A 使用 iTunes ilst），封面默认为正方形 JPEG 500×500 或以下（高质量专辑封面开启时以最高像素写入，仍为标准 JPEG），文本剔除非法字符；音频数据不会降级，仅在不兼容时通过 FFmpeg 转为同质量的兼容格式，并通过完整解码与标签校验后才会输出文件。';
@@ -3749,6 +3776,7 @@ function applyThemeSetting() {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themePref = (state.settings && state.settings.theme) || 'system';
   document.documentElement.style.colorScheme = theme;
+  refreshSystemAccent();
 }
 function syncSettingsDependencies() {
   // Write metadata / Write cover / Repair cover are independent switches;

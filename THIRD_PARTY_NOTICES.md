@@ -101,4 +101,4 @@ The following community projects and public documentation were consulted only as
 
 ---
 
-**仅供学习，严禁商业化或推广。**
+项目自身的授权条款见 LICENSE；第三方组件及内容仍适用各自的权利声明与条款。

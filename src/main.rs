@@ -1731,6 +1731,16 @@ fn delete_download_file(path: String) -> Result<Value, String> {
 #[tauri::command]
 fn app_version() -> String { env!("CARGO_PKG_VERSION").to_string() }
 
+#[tauri::command]
+fn system_accent_color() -> Option<String> {
+    #[link(name = "dwmapi")]
+    extern "system" { fn DwmGetColorizationColor(color: *mut u32, opaque: *mut i32) -> i32; }
+    let mut color = 0u32;
+    let mut opaque = 0i32;
+    if unsafe { DwmGetColorizationColor(&mut color, &mut opaque) } < 0 { return None; }
+    Some(format!("#{:06x}", color & 0xffffff))
+}
+
 /// Windows display language → UI language: Simplified Chinese ("zh"),
 /// Traditional Chinese ("zh-Hant"), everything else → English ("en").
 #[tauri::command]
@@ -5881,7 +5891,7 @@ fn main() {
             get_liked, get_playlists, get_ne_library, ne_set_like, get_playlist_tracks, get_daily, search_songs, resolve_song, resolve_link,
             search_albums, search_artists, album_detail, artist_detail,
             download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
-            begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, set_taskbar_progress, flash_taskbar, app_version, system_language, pick_folder,
+            begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, set_taskbar_progress, flash_taskbar, app_version, system_accent_color, system_language, pick_folder,
             delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file, fill_audio_id,
             qq_import, qq_status, qq_logout, qq_search, qq_daily, qq_liked, qq_set_like, qq_playlists, qq_playlist_tracks, qq_resolve, qq_download,
             qq_search_albums, qq_search_artists, qq_album_detail, qq_artist_detail,

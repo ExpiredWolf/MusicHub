@@ -1,0 +1,21 @@
+// Run with: node tests/ui-layout.test.cjs
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..', 'dist');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'studio.css'), 'utf8');
+
+assert.match(html, /href="studio\.css"/);
+for (const id of ['hero', 'searchInput', 'libraryPlatformBar', 'taskTabs',
+  'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
+  'playerBar', 'playView', 'coverFlow', 'aboutVersion']) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.equal((html.match(new RegExp(`\\bid="${escaped}"`, 'g')) || []).length, 1, `${id} must exist once`);
+}
+for (const view of ['search', 'library', 'downloads']) {
+  assert.match(html, new RegExp(`class="home-shortcut"[^>]*switchView\\('${view}'\\)`));
+}
+assert.match(css, /prefers-reduced-motion:\s*reduce/);
+assert.match(css, /max-width:\s*420px/);
+console.log('workspace layout and core controls: ok');
