@@ -2,12 +2,12 @@
 $pkg = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $pkg
 $release = Join-Path $root "target\release"
-$stage = Join-Path $pkg "stage\app"
-$stageLite = Join-Path $pkg "stage\lite"
+$stageRoot = Join-Path $pkg ("stage\build-" + [guid]::NewGuid().ToString("N"))
+$stage = Join-Path $stageRoot "app"
+$stageLite = Join-Path $stageRoot "lite"
 $cache = Join-Path $pkg "cache"
 $nsis = Join-Path $pkg "nsis\nsis-3.10\Bin\makensis.exe"
 $desktop = [Environment]::GetFolderPath("Desktop")
-$portableOut = Join-Path $desktop "MusicHub-独立运行版"
 
 # Version comes from Cargo.toml (single source of truth). Display format is v x.x.xx.
 $cargoToml = Get-Content -Raw -Encoding UTF8 (Join-Path $root "Cargo.toml")
@@ -16,8 +16,12 @@ $verMajor = [int]$Matches[1]; $verMinor = [int]$Matches[2]; $verPatch = [int]$Ma
 $versionDisplay = "v{0}.{1}.{2:D2}" -f $verMajor, $verMinor, $verPatch
 $versionPlain = "{0}.{1}.{2}" -f $verMajor, $verMinor, $verPatch
 $version4 = "{0}.{1}.{2}.0" -f $verMajor, $verMinor, $verPatch
+$portableOut = Join-Path $desktop ("MusicHub-独立运行版-{0}" -f $versionDisplay)
 $installerOut = Join-Path $desktop ("MusicHub-Setup-{0}.exe" -f $versionDisplay)
 $installerLiteOut = Join-Path $desktop ("MusicHub-Setup-{0}-Lite.exe" -f $versionDisplay)
+foreach ($output in @($portableOut, $installerOut, $installerLiteOut)) {
+    if (Test-Path -LiteralPath $output) { throw "Output already exists; preserve it and choose a new version: $output" }
+}
 $gccCmd = Get-Command gcc -ErrorAction SilentlyContinue
 $gcc = if ($gccCmd) { $gccCmd.Source } elseif (Test-Path "C:\MinGW64\bin\gcc.exe") { "C:\MinGW64\bin\gcc.exe" } else { throw "gcc not found in PATH" }
 $pyCmd = Get-Command python -ErrorAction SilentlyContinue
@@ -25,8 +29,7 @@ if ($env:PYTHON) { $python = $env:PYTHON } elseif ($pyCmd) { $python = $pyCmd.So
 $icon = Join-Path $root "icons\icon.ico"
 if (-not (Test-Path $icon)) { throw "Application icon not found: $icon" }
 
-Get-Process -Name musichub -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
+if (Get-Process -Name musichub -ErrorAction SilentlyContinue) { throw "Close MusicHub before packaging." }
 
 $exe = Join-Path $release "musichub.exe"
 $loader = Join-Path $release "WebView2Loader.dll"
@@ -36,12 +39,12 @@ if (-not (Test-Path $loader)) { throw "WebView2Loader.dll not found: $loader" }
 # 1. Compatibility shim for ProcessPrng (Rust std imports it from bcryptprimitives.dll,
 #    which only exists on Windows 10 1809+). Built freestanding (-nostdlib) so it only
 #    depends on KERNEL32.dll and does not need the CRT.
-$shim = Join-Path $pkg "musichub_prng.dll"
+New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+$shim = Join-Path $stageRoot "musichub_prng.dll"
 & $gcc -shared -O2 -s -nostdlib "-Wl,-e,DllMain" -o $shim (Join-Path $pkg "prng_shim.c") -lkernel32
 if ($LASTEXITCODE -ne 0) { throw "Failed to build prng shim" }
 
 # 2. Stages
-if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 & $python (Join-Path $pkg "patch_prng.py") $exe (Join-Path $stage "MusicHub.exe")
 if ($LASTEXITCODE -ne 0) { throw "Failed to patch import" }
@@ -175,6 +178,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.0.54 新增「写入封面」（设置 → 下载 → 元数据，位于元数据写入与高质量专辑封面之间）与「补全封面」
      （补全信息设置与任务页快捷设置）两个独立封面开关；「点读笔」预设改为写入高质量专辑封面；勾选「高质量专辑封面」
      时自动勾选这两个封面开关；设备预设移至设置「下载」页底部。
+     v1.0.55 保护已有歌词文件、修复重新开启封面后不生效的问题，并加固设置自动保存。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 
@@ -244,14 +248,12 @@ MusicHub Windows 8.1+ 兼容性说明
 Set-Content -LiteralPath (Join-Path $stage "兼容性说明.txt") -Value $compat -Encoding UTF8
 
 # 2b. Lite stage for the app-only installer (exclude the bundled WebView2 Runtime installer).
-if (Test-Path $stageLite) { Remove-Item -Recurse -Force $stageLite }
 New-Item -ItemType Directory -Force -Path $stageLite | Out-Null
 Get-ChildItem -LiteralPath $stage -File | Where-Object { $_.Name -ne "MicrosoftEdgeWebView2RuntimeInstallerX64.exe" } | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stageLite $_.Name) -Force
 }
 
 # 3. Portable folder on Desktop
-if (Test-Path $portableOut) { Remove-Item -Recurse -Force $portableOut }
 Copy-Item -Recurse -Force $stage $portableOut
 
 # 4. NSIS installers on Desktop: full (bundled WebView2 Runtime) and Lite (app only)
@@ -259,20 +261,17 @@ $tpl = Get-Content -Raw -Encoding UTF8 (Join-Path $pkg "setup.nsi.in")
 function Build-Installer($nsiPath, $stagePath, $outFile, $includeRuntime) {
     $nsi = $tpl.Replace("{{STAGE}}", $stagePath).Replace("{{OUTFILE}}", $outFile).Replace("{{VERSION_DISPLAY}}", $versionDisplay).Replace("{{VERSION_PLAIN}}", $versionPlain).Replace("{{VERSION4}}", $version4).Replace("{{ICON}}", $icon)
     [IO.File]::WriteAllText($nsiPath, $nsi, (New-Object System.Text.UTF8Encoding($true)))
-    if (Test-Path $outFile) { Remove-Item -Force $outFile }
+    if (Test-Path -LiteralPath $outFile) { throw "Output already exists: $outFile" }
     Push-Location $pkg
     try {
         & $nsis /V2 "/DINCLUDE_RUNTIME=$includeRuntime" $nsiPath
         if ($LASTEXITCODE -ne 0) { throw "makensis failed ($nsiPath): $LASTEXITCODE" }
     } finally { Pop-Location }
 }
-$fullNsiPath = Join-Path $pkg "setup.generated.nsi"
-$liteNsiPath = Join-Path $pkg "setup-lite.generated.nsi"
+$fullNsiPath = Join-Path $stageRoot "setup.generated.nsi"
+$liteNsiPath = Join-Path $stageRoot "setup-lite.generated.nsi"
 Build-Installer $fullNsiPath $stage $installerOut 1
 Build-Installer $liteNsiPath $stageLite $installerLiteOut 0
-
-# Remove stale installers from earlier iterations so only the current version remains.
-Get-ChildItem -LiteralPath $desktop -Filter "MusicHub-Setup-*.exe" -File | Where-Object { $_.FullName -ne $installerOut -and $_.FullName -ne $installerLiteOut } | Remove-Item -Force -ErrorAction SilentlyContinue
 
 function Get-DirSize($dir) {
     (Get-ChildItem -LiteralPath $dir -Recurse -File | Measure-Object -Property Length -Sum).Sum

@@ -1457,8 +1457,11 @@ const QQ_QUALITY_VALUES: &[&str] = &[
 /// `cover_enabled` is the independent download / repair cover toggle; 0 means
 /// no cover, `hq_cover` lifts the cap to the HQ limit regardless of cover_limit.
 fn resolve_cover_plan(cover_enabled: bool, hq_cover: bool, cover_limit: u32) -> Option<u32> {
-    let cap = if hq_cover { tagger::HQ_COVER_MAX_SIDE } else { cover_limit };
-    if cover_enabled && cap > 0 { Some(cap) } else { None }
+    if !cover_enabled { return None; }
+    let cap = if hq_cover { tagger::HQ_COVER_MAX_SIDE }
+        else if cover_limit == 0 { tagger::COVER_MAX_SIDE }
+        else { cover_limit };
+    Some(cap)
 }
 
 fn validate_settings(s: &mut Settings) -> bool {
@@ -1609,9 +1612,29 @@ fn load_settings() -> Settings {
 }
 
 fn persist_settings(s: &Settings) -> Result<(), String> {
+    use std::io::Write;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
+    use std::os::windows::ffi::OsStrExt;
+    static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
+    static SETTINGS_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+    let _lock = SETTINGS_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
     let p = settings_path();
     if let Some(parent) = p.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
-    std::fs::write(&p, serde_json::to_string_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    let data = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+    let temp = p.with_file_name(format!(".settings-{}-{}.tmp", std::process::id(), SETTINGS_WRITE_SEQ.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| -> Result<(), String> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| e.to_string())?;
+        f.write_all(&data).and_then(|_| f.sync_all()).map_err(|e| e.to_string())?;
+        drop(f);
+        let from: Vec<u16> = temp.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        Ok(())
+    })();
+    if result.is_err() { let _ = std::fs::remove_file(&temp); }
+    result
 }
 
 fn settings_path() -> PathBuf {
@@ -5441,19 +5464,29 @@ fn replace_original_with_output(src: &Path, fin: &FinalizeResult) -> Result<(Pat
         return Err(format!("替换原文件失败: {e}"));
     }
     let _ = std::fs::remove_file(&backup);
-    let lrc = if let Some(lp) = &fin.lrc_path {
-        let want = target.with_extension("lrc");
-        if *lp == want {
-            Some(want)
-        } else {
-            if want.exists() { let _ = std::fs::remove_file(&want); }
-            match std::fs::rename(lp, &want) {
-                Ok(()) => Some(want),
-                Err(_) => Some(lp.clone()),
-            }
-        }
-    } else { None };
+    let lrc = fin.lrc_path.as_ref().map(|lp| publish_repair_lyrics(lp, &target));
     Ok((target, lrc))
+}
+
+/// Never replace an existing sidecar. Hard links atomically claim a free name;
+/// if the filesystem does not support them, keep the already-written sidecar.
+fn publish_repair_lyrics(source: &Path, audio_target: &Path) -> PathBuf {
+    let desired = audio_target.with_extension("lrc");
+    if source == desired { return desired; }
+    let stem = audio_target.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+    for n in 1..=10000 {
+        let candidate = if n == 1 { desired.clone() }
+            else { audio_target.with_file_name(format!("{stem} ({n}).lrc")) };
+        match std::fs::hard_link(source, &candidate) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(source);
+                return candidate;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => break,
+        }
+    }
+    source.to_path_buf()
 }
 
 #[tauri::command]
@@ -6003,7 +6036,7 @@ mod fuzzy_match_tests {
         assert_eq!(resolve_cover_plan(true, true, 0), Some(tagger::HQ_COVER_MAX_SIDE));
         assert_eq!(resolve_cover_plan(true, true, 500), Some(tagger::HQ_COVER_MAX_SIDE));
         assert_eq!(resolve_cover_plan(false, true, 0), None);
-        assert_eq!(resolve_cover_plan(true, false, 0), None);
+        assert_eq!(resolve_cover_plan(true, false, 0), Some(tagger::COVER_MAX_SIDE));
         let mut s = d.clone();
         s.repair_match_mode = "bogus".into();
         validate_settings(&mut s);
@@ -6011,6 +6044,27 @@ mod fuzzy_match_tests {
         s.repair_match_mode = "fuzzy".into();
         validate_settings(&mut s);
         assert_eq!(s.repair_match_mode, "fuzzy");
+    }
+
+    #[test]
+    fn repair_lyrics_preserves_existing_sidecars() {
+        let dir = std::env::temp_dir().join(format!("musichub-sidecar-test-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("song.mp3");
+        let original = dir.join("song.lrc");
+        let occupied = dir.join("song (2).lrc");
+        let incoming = dir.join("incoming.lrc");
+        std::fs::write(&original, "original").unwrap();
+        std::fs::write(&occupied, "other").unwrap();
+        std::fs::write(&incoming, "new").unwrap();
+        let published = publish_repair_lyrics(&incoming, &audio);
+        assert_eq!(published, dir.join("song (3).lrc"));
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "original");
+        assert_eq!(std::fs::read_to_string(&occupied).unwrap(), "other");
+        assert_eq!(std::fs::read_to_string(&published).unwrap(), "new");
+        assert!(!incoming.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 

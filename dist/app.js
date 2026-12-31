@@ -250,7 +250,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.0.54');
+  const display = formatAppVersion(v || '1.0.55');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -3881,6 +3881,7 @@ function applyDevicePreset(preset) {
 // ---------- Auto-saving settings (no explicit save button) ----------
 let settingsSaveTimer = null;
 let settingsSaveSeq = 0;
+let settingsSaveQueue = Promise.resolve();
 function collectSettingsFromDom() {
   const cur = state.settings || {};
   const val = (id, fallback) => { const el = $(id); return el ? el.value : fallback; };
@@ -3941,7 +3942,11 @@ async function autoSaveSettings(immediate = false) {
   // Unlock the AudioContext during the user gesture when the spectrum is enabled.
   if (s.spectrum_enabled) warmSpectrumAudio();
   try {
-    const saved = await invoke('save_settings', { settings: s });
+    // Serialize complete snapshots so a slower older request cannot overwrite
+    // a newer change on disk. Keep the queue usable after a failed save.
+    const request = settingsSaveQueue.catch(() => {}).then(() => invoke('save_settings', { settings: s }));
+    settingsSaveQueue = request;
+    const saved = await request;
     if (seq !== settingsSaveSeq) return;
     state.settings = saved;
     applyThemeSetting();
