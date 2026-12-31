@@ -79,7 +79,8 @@ let lastPointerType = 'mouse';
 const spectrumState = {
   ctx: null, sourceNode: null, splitter: null, silentGain: null,
   analyserL: null, analyserR: null, freqL: null, freqR: null,
-  bands: 32, curL: null, curR: null, targetL: null, targetR: null,
+  bands: 43, curL: null, curR: null, targetL: null, targetR: null,
+  fallL: null, fallR: null,
   canvas: null, ctx2d: null, w: 0, h: 0,
   decayRaf: 0, decayActive: false, lastFrameAt: 0,
 };
@@ -250,7 +251,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.3');
+  const display = formatAppVersion(v || '1.1.4');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -5784,30 +5785,51 @@ function onPlayerLyricWheel(e) {
 
 // ---------- Realtime left/right channel spectrum (QQ Music style) ----------
 const SPECTRUM_FRONT_SCALE = 1 / 1.4;
-const SPECTRUM_BACK_OPACITY = 0.36;
-const SPECTRUM_DECAY_TAU = 0.15;
+const SPECTRUM_BACK_OPACITY = 0.4;
 function spectrumLevel(db) {
   if (!Number.isFinite(db)) return 0;
-  return Math.pow(Math.max(0, Math.min(1, (db + 78) / 64)), 1.35);
+  return Math.max(0, Math.min(1, (db + 53) / 45));
 }
-function spectrumFollow(current, target, dt, attack, release) {
-  const tau = target > current ? attack : release;
-  return current + (target - current) * (1 - Math.exp(-dt / tau));
+function spectrumTargets(freq, binHz, levels) {
+  // Interpolate Blackman FFT peaks onto the measured linear frequency axis.
+  const step = 1800 / (levels.length - 1);
+  levels.fill(0);
+  for (let b = 1; b < freq.length - 1 && b * binHz < 2000; b++) {
+    const db = freq[b], left = freq[b - 1], right = freq[b + 1];
+    if (!(db > -72) || db < left || db <= right) continue;
+    const delta = Number.isFinite(left + right) ?
+      .5 * (left - right) / (left + right - 2 * db) : 0;
+    const hz = (b + delta) * binHz;
+    // Correct window gain, then taper bass and spread louder peaks further.
+    const peak = db + 13.56 + 4.5 * delta * delta;
+    const weighted = peak + 6 - 6 * Math.pow(500 / Math.max(45, hz), .82);
+    const center = (hz - 45) / step;
+    for (let i = Math.max(0, Math.ceil(center - 5)); i <= Math.min(levels.length - 1, center + 5); i++) {
+      const level = spectrumLevel(weighted + 4 - .28 * Math.abs(i - center) * step);
+      levels[i] = Math.max(levels[i], level);
+    }
+  }
 }
-function smoothSpectrumBand(levels, i) {
-  const left = levels[Math.max(0, i - 1)];
-  const right = levels[Math.min(levels.length - 1, i + 1)];
-  return (left + 2 * levels[i] + right) / 4;
+function spectrumFollow(values, speeds, i, target, dt) {
+  const current = values[i];
+  if (target >= current) {
+    speeds[i] = 0;
+    values[i] = target + (current - target) * Math.exp(-dt / .023);
+    return;
+  }
+  // Integrate constant acceleration to avoid an extended exponential tail.
+  const next = current - (speeds[i] + 70 * dt) * dt;
+  values[i] = Math.max(target, next);
+  speeds[i] = next <= target ? 0 : speeds[i] + 140 * dt;
 }
 function followSpectrumBands(sp, dt) {
   // Share most of the energy, keeping stereo detail even for hard-panned audio.
   for (let i = 0; i < sp.bands; i++) {
-    const l = smoothSpectrumBand(sp.targetL, i);
-    const r = smoothSpectrumBand(sp.targetR, i);
-    const shared = Math.max(l, r) * .8;
+    const l = sp.targetL[i], r = sp.targetR[i];
+    const shared = Math.max(l, r) * .9;
     const j = sp.bands - 1 - i;
-    sp.curL[i] = spectrumFollow(sp.curL[i], shared + .2 * l, dt, .026, .088);
-    sp.curR[j] = spectrumFollow(sp.curR[j], shared + .2 * r, dt, .026, .088);
+    spectrumFollow(sp.curL, sp.fallL, i, shared + .1 * l, dt);
+    spectrumFollow(sp.curR, sp.fallR, j, shared + .1 * r, dt);
   }
 }
 function spectrumSettingEnabled() {
@@ -5847,7 +5869,7 @@ function ensureSpectrumAudioGraph() {
     const splitter = sp.ctx.createChannelSplitter(2);
     const anL = sp.ctx.createAnalyser();
     const anR = sp.ctx.createAnalyser();
-    anL.fftSize = 2048; anR.fftSize = 2048;
+    anL.fftSize = anR.fftSize = sp.ctx.sampleRate > 64000 ? 2048 : 1024;
     anL.smoothingTimeConstant = anR.smoothingTimeConstant = 0;
     anL.minDecibels = -95; anR.minDecibels = -95;
     anL.maxDecibels = -10; anR.maxDecibels = -10;
@@ -5876,6 +5898,8 @@ function ensureSpectrumAudioGraph() {
       sp.curR = new Float32Array(n);
       sp.targetL = new Float32Array(n);
       sp.targetR = new Float32Array(n);
+      sp.fallL = new Float32Array(n);
+      sp.fallR = new Float32Array(n);
     }
     return true;
   } catch (_) { return false; }
@@ -5966,6 +5990,8 @@ function drawPlaySpectrumIdle() {
   ctx.clearRect(0, 0, cw, ch);
   if (sp.curL) sp.curL.fill(0);
   if (sp.curR) sp.curR.fill(0);
+  if (sp.fallL) sp.fallL.fill(0);
+  if (sp.fallR) sp.fallR.fill(0);
 }
 // When the song is paused the wave keeps falling smoothly toward the baseline
 // instead of vanishing in a single frame.
@@ -5993,11 +6019,10 @@ function startSpectrumPauseDecay() {
     }
     const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
     last = now;
-    const k = 1 - Math.exp(-dt / SPECTRUM_DECAY_TAU);
     let maxVal = 0;
     for (let i = 0; i < sp.curL.length; i++) {
-      sp.curL[i] -= sp.curL[i] * k;
-      sp.curR[i] -= sp.curR[i] * k;
+      spectrumFollow(sp.curL, sp.fallL, i, 0, dt);
+      spectrumFollow(sp.curR, sp.fallR, i, 0, dt);
       if (sp.curL[i] > maxVal) maxVal = sp.curL[i];
       if (sp.curR[i] > maxVal) maxVal = sp.curR[i];
     }
@@ -6033,31 +6058,12 @@ function updatePlaySpectrum() {
     sp.analyserL.getFloatFrequencyData(sp.freqL);
     sp.analyserR.getFloatFrequencyData(sp.freqR);
   } catch (_) { drawPlaySpectrumIdle(); return; }
-  const bands = sp.bands;
-  const binCount = sp.analyserL.frequencyBinCount;
-  const binHz = (sp.ctx.sampleRate / 2) / binCount;
-  const fMin = 35, fMax = Math.min(14000, sp.ctx.sampleRate * 0.45);
-  // Offset the logarithmic scale so adjacent bass bands resolve distinct bins.
-  const offset = 180;
-  const logSpan = Math.log((fMax + offset) / (fMin + offset));
-  const fl = sp.freqL, fr = sp.freqR;
+  const binHz = sp.ctx.sampleRate / sp.analyserL.fftSize;
   const now = performance.now();
   const dt = sp.lastFrameAt ? Math.max(0.001, Math.min(0.1, (now - sp.lastFrameAt) / 1000)) : 1 / 60;
   sp.lastFrameAt = now;
-  for (let i = 0; i < bands; i++) {
-    const f0 = (fMin + offset) * Math.exp(logSpan * (i / bands)) - offset;
-    const f1 = (fMin + offset) * Math.exp(logSpan * ((i + 1) / bands)) - offset;
-    const b0 = Math.max(1, Math.min(binCount - 1, Math.floor(f0 / binHz)));
-    const b1 = Math.max(b0 + 1, Math.min(binCount, Math.ceil(f1 / binHz)));
-    let maxL = -120, maxR = -120;
-    for (let b = b0; b < b1; b++) {
-      const vL = fl[b], vR = fr[b];
-      if (vL > maxL) maxL = vL;
-      if (vR > maxR) maxR = vR;
-    }
-    sp.targetL[i] = spectrumLevel(maxL);
-    sp.targetR[i] = spectrumLevel(maxR);
-  }
+  spectrumTargets(sp.freqL, binHz, sp.targetL);
+  spectrumTargets(sp.freqR, binHz, sp.targetR);
   followSpectrumBands(sp, dt);
   renderSpectrumFrame(ctx, cw, ch);
 }

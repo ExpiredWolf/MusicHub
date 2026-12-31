@@ -188,6 +188,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.1.01 恢复全屏播放界面的彩色封面背景，并调整频谱的响应速度。
      v1.1.02 移除界面可见边框，快捷设置复选框统一为开关并自动排列。
      v1.1.03 全屏播放页采用双层反向频谱，进度条居中显示。
+     v1.1.04 按测试音和同步录屏校准频谱位置、波高和回落速度。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 
