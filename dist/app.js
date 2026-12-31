@@ -250,7 +250,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.1');
+  const display = formatAppVersion(v || '1.1.2');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -6403,6 +6403,7 @@ async function refreshGithubProfileOnce() {
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  document.querySelectorAll('input[type="checkbox"]').forEach(el => el.setAttribute('role', 'switch'));
   // Load persisted settings first so the saved display language applies before
   // any dynamic view is rendered.
   try { state.defaultDirs = await invoke('get_default_dirs'); } catch (_) { state.defaultDirs = null; }

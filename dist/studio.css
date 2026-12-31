@@ -276,3 +276,47 @@ html[data-theme="light"] .player-progress input[type=range]::-webkit-slider-thum
   #view-home > .platform-tabs, #view-home > .section-head, #view-home > .song-list { grid-column: 1 / -1; }
   #view-home > .platform-tabs { margin-top: 14px; }
 }
+
+/* Borderless surfaces: preserve border geometry to avoid layout shifts while
+   removing the visible strokes. Keyboard focus remains an explicit outline. */
+:where(*, *::before, *::after) { border-color: transparent !important; }
+.tab.active, html[data-theme="light"] .tab.active,
+.nav-item.active, html[data-theme="light"] .nav-item.active { box-shadow: none; }
+.task-tab.has-error { box-shadow: none !important; }
+.input:focus, .select:focus { outline: 2px solid var(--studio-accent-text); outline-offset: 2px; }
+
+/* Quick-settings checkboxes use the same switch interaction as Settings.
+   Two columns at comfortable widths; one on very narrow windows. */
+.convert-quick-checks {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px;
+}
+.convert-check {
+  display: flex; flex-direction: row-reverse; justify-content: space-between;
+  gap: 12px; min-width: 0; padding: 10px 12px; border-radius: 10px;
+  background: var(--studio-raised); color: var(--text);
+}
+.convert-check span { min-width: 0; line-height: 1.4; }
+.convert-check input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; position: relative;
+  width: 42px; height: 24px; flex: 0 0 42px; margin: 0;
+  border: 0; border-radius: 999px; background: #777; cursor: pointer;
+  transition: background .18s;
+}
+.convert-check input[type="checkbox"]::after {
+  content: ""; position: absolute; width: 16px; height: 16px;
+  left: 4px; top: 4px; border-radius: 50%; background: #fff;
+  transition: transform .18s;
+}
+.convert-check input[type="checkbox"]:checked { background: var(--studio-highlight); }
+.convert-check input[type="checkbox"]:checked::after { transform: translateX(18px); background: var(--studio-ink); }
+.convert-check input[type="checkbox"]:disabled { opacity: .4; cursor: not-allowed; }
+.convert-check:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.switch input:focus-visible + .switch-slider { outline: 2px solid var(--studio-accent-text); outline-offset: 3px; }
+.convert-quick-popover {
+  position: fixed; right: 16px; top: calc((100vh - var(--player-h)) / 2);
+  transform: translateY(-50%); width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--titlebar-h) - var(--player-h) - 24px);
+}
+@media (max-width: 440px) {
+  .convert-quick-checks { grid-template-columns: 1fr; }
+}
