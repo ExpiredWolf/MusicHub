@@ -74,7 +74,7 @@ MusicHub 是一个基于 **Rust + Tauri 2 + WebView2** 的 Windows 桌面音乐�
   - 有下载任务时关闭软件会弹出应用内警告，确认后才会直接退出；取消则继续下载。
   - 下载目录无效时自动回退到上一个有效目录，再回退到默认目录并提示。
 - **性能与资源占用**
-  - Release 构建启用体积优化（`opt-level = "s"`、Fat LTO、单代码生成单元、`panic = "abort"`、strip），主程序 `MusicHub.exe` 由约 24.8 MB 精简至约 7.55 MB；安装包与独立运行版同步缩减（其中约 281.5 MB 为保留离线安装能力的 WebView2 Runtime 安装程序）。
+  - Release 构建使用 `opt-level = "s"`、Thin LTO 和 8 个代码生成单元，允许并行构建；启用 `panic = "abort"` 和 strip 以控制体积。
   - 实时频谱优先复用已开启的 Web Audio `AnalyserNode` 与播放页逐帧循环，暂停、离开播放页、打开 Cover Flow 或关闭频谱时自动停止绘制，不额外常驻动画循环。
   - WebView2 自动优先请求高性能独立显卡（`--force_high_performance_gpu`），并启用 GPU 光栅化（`--enable-gpu-rasterization`）；无独立显卡时自动回退到集成显卡。封面流与界面动画使用 `transform` / `opacity` 合成层，并以 `will-change` 提示浏览器提前提升到 GPU 图层。
   - 歌词逐字同步缓存行 / 词节点，仅在实际状态变化时写入样式；播放页逐帧刷新仅在歌曲正在播放、播放页可见且未打开 Cover Flow 时运行，暂停或打开 Cover Flow 后自动停止，关闭后立即恢复并同步。
@@ -171,6 +171,11 @@ MusicHub/
 ├─ LICENSE
 └─ THIRD_PARTY_NOTICES.md
 ```
+
+## v1.1.01 更新摘要
+
+- 全屏播放界面的封面背景恢复彩色；其他页面保持原有灰阶外观。
+- 调整频谱响应，使起伏更及时并按帧时间平滑，减少不同刷新率下的表现差异。
 
 ## v1.1.00 更新摘要
 

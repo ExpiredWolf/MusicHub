@@ -185,6 +185,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      时自动勾选这两个封面开关；设备预设移至设置「下载」页底部。
      v1.0.55 保护已有歌词文件、修复重新开启封面后不生效的问题，并加固设置自动保存。
      v1.1.00 重新设计音乐工作台界面，提供深浅主题与首页快捷入口；保留已有功能和个人数据。
+     v1.1.01 恢复全屏播放界面的彩色封面背景，并调整频谱的响应速度。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 

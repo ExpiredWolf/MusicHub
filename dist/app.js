@@ -81,7 +81,7 @@ const spectrumState = {
   analyserL: null, analyserR: null, freqL: null, freqR: null,
   bands: 48, curL: null, curR: null, curB: null, targetL: null, targetR: null,
   canvas: null, ctx2d: null, w: 0, h: 0,
-  decayRaf: 0, decayActive: false,
+  decayRaf: 0, decayActive: false, lastFrameAt: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -250,7 +250,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.0');
+  const display = formatAppVersion(v || '1.1.1');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -5788,6 +5788,14 @@ const SPECTRUM_RIGHT_OPACITY = 0.50;
 const SPECTRUM_BACK_OPACITY = 0.42;
 const SPECTRUM_BACK_SCALE = 1.22;
 const SPECTRUM_DECAY_TAU = 0.15;
+function spectrumLevel(db) {
+  if (!Number.isFinite(db)) return 0;
+  return Math.pow(Math.max(0, Math.min(1, (db + 78) / 64)), 0.9);
+}
+function spectrumFollow(current, target, dt, attack, release) {
+  const tau = target > current ? attack : release;
+  return current + (target - current) * (1 - Math.exp(-dt / tau));
+}
 function spectrumSettingEnabled() {
   return !(state.settings && state.settings.spectrum_enabled === false);
 }
@@ -5826,7 +5834,7 @@ function ensureSpectrumAudioGraph() {
     const anL = sp.ctx.createAnalyser();
     const anR = sp.ctx.createAnalyser();
     anL.fftSize = 2048; anR.fftSize = 2048;
-    anL.smoothingTimeConstant = 0.72; anR.smoothingTimeConstant = 0.72;
+    anL.smoothingTimeConstant = 0.45; anR.smoothingTimeConstant = 0.45;
     anL.minDecibels = -95; anR.minDecibels = -95;
     anL.maxDecibels = -10; anR.maxDecibels = -10;
     const silent = sp.ctx.createGain();
@@ -5948,6 +5956,7 @@ function cancelSpectrumDecay() {
 }
 function drawPlaySpectrumIdle() {
   cancelSpectrumDecay();
+  spectrumState.lastFrameAt = 0;
   if (!spectrumSettingEnabled()) return;
   const pv = $('playView');
   if (!pv || pv.classList.contains('hidden')) return;
@@ -6040,6 +6049,9 @@ function updatePlaySpectrum() {
   const logSpan = Math.log(fMax / fMin);
   const curL = sp.curL, curR = sp.curR, curB = sp.curB;
   const fl = sp.freqL, fr = sp.freqR;
+  const now = performance.now();
+  const dt = sp.lastFrameAt ? Math.max(0.001, Math.min(0.1, (now - sp.lastFrameAt) / 1000)) : 1 / 60;
+  sp.lastFrameAt = now;
   for (let i = 0; i < bands; i++) {
     const f0 = fMin * Math.exp(logSpan * (i / bands));
     const f1 = fMin * Math.exp(logSpan * ((i + 1) / bands));
@@ -6051,17 +6063,14 @@ function updatePlaySpectrum() {
       if (vL > maxL) maxL = vL;
       if (vR > maxR) maxR = vR;
     }
-    // Broad, slow-rolling gain shape closer to QQ Music: moderate expansion
-    // of the dB range keeps gentle ripple detail without a domed silhouette
-    // (the fade at both ends is handled symmetrically by the CSS mask).
-    const normL = Math.max(0, Math.min(1, (maxL + 84) / 66));
-    const normR = Math.max(0, Math.min(1, (maxR + 84) / 66));
-    const tL = Math.pow(normL, 0.82);
-    const tR = Math.pow(normR, 0.82);
-    curL[i] += (tL - curL[i]) * (tL > curL[i] ? 0.36 : 0.085);
-    curR[i] += (tR - curR[i]) * (tR > curR[i] ? 0.36 : 0.085);
+    // Fast attack tracks beats; a gentler release avoids jitter. Time-based
+    // smoothing keeps the response consistent across different frame rates.
+    const tL = spectrumLevel(maxL);
+    const tR = spectrumLevel(maxR);
+    curL[i] = spectrumFollow(curL[i], tL, dt, 0.035, 0.14);
+    curR[i] = spectrumFollow(curR[i], tR, dt, 0.035, 0.14);
     const tB = Math.max(tL, tR);
-    curB[i] += (tB - curB[i]) * (tB > curB[i] ? 0.12 : 0.04);
+    curB[i] = spectrumFollow(curB[i], tB, dt, 0.15, 0.35);
   }
   renderSpectrumFrame(ctx, cw, ch);
 }

@@ -7,7 +7,8 @@ if (-not (Test-Path "$drive\")) {
 $env:Path = "$env:USERPROFILE\.cargo\bin;C:\MinGW64\bin;$env:Path"
 Push-Location "$drive\"
 try {
-    cargo build --release
+    cargo build --release --jobs ([Environment]::ProcessorCount)
+    if ($LASTEXITCODE -ne 0) { throw "Release build failed with exit code $LASTEXITCODE" }
 } finally {
     Pop-Location
 }

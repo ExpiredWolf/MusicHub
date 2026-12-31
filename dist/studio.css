@@ -216,8 +216,8 @@ html[data-theme="light"] .player-progress input[type=range]::-webkit-slider-runn
 html[data-theme="light"] .player-progress input[type=range]::-webkit-slider-thumb { background: #444; }
 .play-cover-frame { border-radius: 16px; }
 .play-bg { background: #0b0b0b; }
-.play-bg-art { filter: blur(58px) grayscale(1) brightness(.64); }
-.play-view::before, .cover-flow-glow { filter: grayscale(1); }
+.play-bg-art { filter: blur(58px) saturate(1.12) brightness(.64); }
+.cover-flow-glow { filter: grayscale(1); }
 .cover-flow, html[data-theme="light"] .cover-flow { background: var(--bg); }
 .play-queue-panel { border-radius: 16px 0 0 16px; }
 .view.active { animation-duration: .16s; }
