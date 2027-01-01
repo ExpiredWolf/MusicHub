@@ -251,7 +251,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.5');
+  const display = formatAppVersion(v || '1.1.6');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -1033,6 +1033,7 @@ function renderAccountArea() {
   $('topAccountBtn').textContent = parts.length ? parts.join('  |  ') : tr('未登录');
   $('topAccountBtn').title = parts.length ? parts.join(' | ') : tr('账号');
   const hero = $('hero');
+  hero.hidden = !!(a || q);
   if (a) {
     hero.innerHTML = `<div class="hero-copy">
       <div class="pill">${a.vip_type > 0 ? `VIP ${a.vip_level || ''} · ${tr('有效期至 {date}', { date: fmtDate(a.vip_expire) })}` : tr('已登录')}</div>
@@ -1217,6 +1218,18 @@ async function doLogout() {
 }
 
 // ==================== Views ====================
+function renderHomeQueue() {
+  const box = $('homeQueue'), list = state.player.queue || [];
+  const start = Math.max(0, Math.min(state.player.index, list.length - 6));
+  $('homeQueueCount').textContent = tr('{n} 首', { n: list.length });
+  box.innerHTML = list.slice(start, start + 6).map((s, offset) => {
+    const i = start + offset;
+    return `<button type="button" class="queue-preview" aria-current="${i === state.player.index}" onclick="playQueueIndex(${i})">
+      <span>${i + 1}</span><span><strong>${esc(s.name || tr('未知歌曲'))}</strong><small>${esc(s.artist || '')}</small></span>
+      <span>${s.duration ? fmtDuration(Number(s.duration)) : ''}</span></button>`;
+  }).join('') || `<div class="queue-empty"><morph-icon data-icon="list-music" data-size="30"></morph-icon>${esc(tr('播放列表为空'))}</div>`;
+  initMorphIcons(box);
+}
 function switchView(view) {
   const main = document.querySelector('.main');
   const prevView = state.view;
@@ -1235,7 +1248,7 @@ function switchView(view) {
   // made lists appear to jump straight to the bottom).
   const targetScroll = (prevView === view) ? (state.viewScroll[view] || 0) : (state.viewScroll[view] || 0);
   if (main) main.scrollTop = targetScroll;
-  if (view === 'home') loadHomeContent(false);
+  if (view === 'home') { renderHomeQueue(); loadHomeContent(false); }
   if (view === 'library') {
     const plat = libraryPlatform();
     state.libraryCat = state.libraryCatByPlatform[plat] || 'liked';
@@ -6201,13 +6214,53 @@ async function playFrom(listId, idx, ev) {
   await playCurrent(false);
 }
 
-const PLAY_URL_TIMEOUT_MS = 10000;
+// The backend's lookup deadline is 10 s. Leave time for the IPC result.
+const PLAY_URL_TIMEOUT_MS = 12000;
+let startupTimer = 0;
+function clearAudioStartup(a) {
+  clearTimeout(startupTimer);
+  startupTimer = 0;
+  a.onplaying = null;
+  a.onloadedmetadata = null;
+}
+function failAudio(a, reason) {
+  clearAudioStartup(a);
+  a.pause();
+  a.removeAttribute('src');
+  a.load();
+  state.player.loadedKey = '';
+  setActualQuality('error');
+  updatePlayIcons();
+  updateProgressUI(a);
+  pushSmtc(true);
+  savePlaybackSession(true);
+  toast(tr('播放失败：{err}', { err: reason }), 'err');
+}
+function startAudio(a, info, s, reqId) {
+  let url;
+  try { url = new URL(info.url); } catch (_) { throw tr('音频加载失败'); }
+  if (!['https:', 'http:'].includes(url.protocol)) throw tr('音频加载失败');
+  const current = () => reqId === state.player.playReqId && a.src === url.href;
+  a.onplaying = () => {
+    if (!current() || a.paused) return;
+    clearAudioStartup(a);
+    setActualQuality(info);
+    const quality = trQuality(info.label || info.quality || '');
+    toast(info.degraded ? tr('正在播放：{name}（已自动降级为 {quality}）', { name: s.name, quality }) : tr('正在播放：{name}', { name: s.name }));
+  };
+  startupTimer = setTimeout(() => {
+    if (current()) failAudio(a, tr('音频加载失败'));
+  }, 18000);
+  a.src = url.href;
+  a.load();
+}
 async function playCurrent(keepTime = false) {
   const s = state.player.queue[state.player.index];
   if (!s) return;
   warmSpectrumAudio();
   state.player.current = s;
   const reqId = ++state.player.playReqId;
+  if (state.view === 'home') renderHomeQueue();
   const a = audioEl();
   const playbackKey = songPlaybackKey(s);
   const pendingTime = state.player.resumeKey === playbackKey ? (Number(state.player.resumeTime) || 0) : 0;
@@ -6218,7 +6271,7 @@ async function playCurrent(keepTime = false) {
   }
   // Stop the previous track before requesting the new URL.  If the request
   // fails, nothing from the previous song may keep playing in the background.
-  a.onloadedmetadata = null;
+  clearAudioStartup(a);
   a.pause();
   a.removeAttribute('src');
   a.load();
@@ -6281,30 +6334,19 @@ async function playCurrent(keepTime = false) {
       updateProgressUI(a);
       savePlaybackSession(true);
       a.play().catch((err) => {
-        if (reqId !== state.player.playReqId) return;
-        if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
+        if (reqId !== state.player.playReqId || !a.src) return;
+        clearTimeout(startupTimer);
+        if (err && err.name === 'NotAllowedError') toast(tr('播放/暂停'));
+        else if (!err || err.name !== 'AbortError') return failAudio(a, tr('音频加载失败'));
         updatePlayIcons();
       });
     };
-    a.src = info.url; a.load();
+    startAudio(a, info, s, reqId);
     state.player.loadedKey = playbackKey;
-    setActualQuality(info);
     pushSmtc(true);
-    const qText = trQuality(info.label || info.quality || '');
-    toast(info.degraded ? tr('正在播放：{name}（已自动降级为 {quality}）', { name: s.name, quality: qText }) : tr('正在播放：{name}', { name: s.name }));
   } catch (e) {
     if (reqId !== state.player.playReqId) return;
-    a.onloadedmetadata = null;
-    a.pause();
-    a.removeAttribute('src');
-    a.load();
-    state.player.loadedKey = '';
-    setActualQuality('error');
-    updatePlayIcons();
-    updateProgressUI(a);
-    pushSmtc(true);
-    savePlaybackSession(true);
-    toast(tr('播放失败：{err}', { err: e }), 'err');
+    failAudio(a, e);
   }
 }
 
@@ -6459,6 +6501,19 @@ window.addEventListener('DOMContentLoaded', async () => {
   syncPlayerStaticTexts();
   setActualQuality(null);
   restorePlaybackSession();
+  renderHomeQueue();
+  $('homeQuery').setAttribute('aria-label', tr('搜索歌曲'));
+  $('homeSearch').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const term = $('homeQuery').value.trim();
+    if (!term) { $('homeQuery').focus(); return; }
+    state.searchPlatform = state.homePlatform;
+    document.querySelectorAll('#searchPlatformTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.platform === state.searchPlatform));
+    setSearchTypeUi('song');
+    $('searchInput').value = term;
+    switchView('search');
+    doSearch();
+  });
   loadAppVersion();
   document.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
   $('sidebarLoginBtn').addEventListener('click', () => switchView('account'));
@@ -6646,19 +6701,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   a.addEventListener('durationchange', () => { updateProgressUI(a); pushSmtc(true); });
   a.addEventListener('seeking', () => { updateProgressUI(a); syncPlayLyrics(); syncCoverFlowLyric(); });
   a.addEventListener('error', () => {
-    if (!a.src) return;
-    // A resolved URL can still fail at the CDN/decoder.  Stop and clear it so
-    // the UI does not claim playback while nothing is actually playing.
-    a.onloadedmetadata = null;
-    try { a.pause(); } catch (_) {}
-    a.removeAttribute('src');
-    a.load();
-    state.player.loadedKey = '';
-    setActualQuality('error');
-    updatePlayIcons();
-    updateProgressUI(a);
-    pushSmtc(true);
-    toast(tr('播放失败：{err}', { err: tr('音频加载失败') }), 'err');
+    if (a.src && a.error) failAudio(a, tr('音频加载失败'));
   });
   a.addEventListener('seeked', () => { updateProgressUI(a); syncPlayLyrics(); syncCoverFlowLyric(); pushSmtc(true); savePlaybackSession(true); });
   const seekByPct = (v) => {

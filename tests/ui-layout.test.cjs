@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'studio.css'), 'utf8');
 
 assert.match(html, /href="studio\.css"/);
-for (const id of ['hero', 'searchInput', 'libraryPlatformBar', 'taskTabs',
+for (const id of ['hero', 'homeQuery', 'homeSearch', 'homeQueue', 'dailyList', 'homePlatformTabs', 'searchInput', 'libraryPlatformBar', 'taskTabs',
   'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
   'playerBar', 'playView', 'coverFlow', 'aboutVersion']) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

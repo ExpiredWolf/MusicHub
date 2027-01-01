@@ -67,6 +67,9 @@ pub async fn send_retry(builder: reqwest::RequestBuilder, context: &str) -> Resu
                     current = retry;
                     continue;
                 }
+                if status.is_client_error() || status.is_server_error() {
+                    return Err(format!("{context}: HTTP {status}"));
+                }
                 return Ok(resp);
             }
             Err(e) => {
@@ -955,6 +958,7 @@ pub async fn song_url_with_fallback(client: &Client, song_id: i64, requested: &s
                 item["requested_level"] = json!(q);
                 return Ok(item);
             }
+            Err(e) if e.contains(": HTTP ") => return Err(e),
             Err(e) => last_err = e,
         }
     }

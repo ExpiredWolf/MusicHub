@@ -79,9 +79,10 @@ pub async fn call(client: &Client, cred: &QqCred, module: &str, method: &str, pa
     let builder = client.post("https://u.y.qq.com/cgi-bin/musicu.fcg").headers(cookies(cred)).json(&payload);
     let resp = crate::netease::send_retry(builder, "QQ 请求失败").await?;
     let data: Value = resp.json().await.map_err(|e| format!("解析 QQ 响应失败: {e}"))?;
-    if data["code"].as_i64().unwrap_or(0) != 0 { return Err(format!("QQ 接口异常: {}", data["msg"].as_str().unwrap_or("未知错误"))); }
+    let outer = data["code"].as_i64().ok_or_else(|| "QQ 接口响应缺少 code".to_string())?;
+    if outer != 0 { return Err(format!("QQ 接口异常: {} (code {outer})", data["msg"].as_str().unwrap_or("未知错误"))); }
     let req = &data["req_0"];
-    let code = req["code"].as_i64().unwrap_or(0);
+    let code = req["code"].as_i64().ok_or_else(|| "QQ 接口响应缺少业务 code".to_string())?;
     if code != 0 { return Err(format!("QQ 业务错误 {}: {}", code, req["msg"].as_str().unwrap_or(""))); }
     Ok(req["data"].clone())
 }
@@ -875,6 +876,7 @@ pub async fn song_url_info(
     for code in chain {
         match song_url_one(client, cred, mid, media_mid, code).await {
             Ok(url) => return Ok(url_entry(url, code, requested)),
+            Err(e) if e.contains(": HTTP ") => return Err(e),
             Err(e) => last_err = e,
         }
     }

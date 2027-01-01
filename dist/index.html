@@ -50,7 +50,6 @@
   <main class="main">
     <header class="topbar">
       <div>
-        <div class="topbar-eyebrow" aria-hidden="true">MUSICHUB / YOUR SPACE</div>
         <h1 id="viewTitle">发现</h1>
         <p class="muted" id="viewSub">每日推荐与精选内容</p>
       </div>
@@ -72,6 +71,21 @@
 
     <!-- HOME -->
     <section class="view active" id="view-home">
+      <form id="homeSearch" class="home-search">
+        <morph-icon data-icon="search" data-size="22" data-stroke="1.8"></morph-icon>
+        <input id="homeQuery" type="search" autocomplete="off" placeholder="搜索歌曲、专辑、艺术家…  也可以粘贴歌曲链接 / ID" data-i18n-placeholder="搜索歌曲、专辑、艺术家…  也可以粘贴歌曲链接 / ID">
+        <button class="btn btn-primary" type="submit" data-i18n="搜索">搜索</button>
+      </form>
+      <div class="home-feed">
+      <div class="tabs platform-tabs" id="homePlatformTabs">
+        <button class="tab active" data-platform="ne" data-i18n="网易云音乐">网易云音乐</button>
+        <button class="tab" data-platform="qq" data-i18n="QQ 音乐">QQ 音乐</button>
+      </div>
+      <div class="section-head">
+        <div><h2 id="dailyTitle">每日推荐</h2><p class="muted" id="dailySub">登录后为你生成</p></div>
+        <button class="btn btn-ghost btn-sm" onclick="loadHomeContent(true)" data-i18n="刷新">刷新</button>
+      </div>
+      <div id="dailyList" class="song-list empty-state">登录后查看推荐歌曲</div>
       <div class="hero" id="hero">
         <div class="hero-copy">
           <div class="pill">WELCOME TO MUSICHUB</div>
@@ -90,6 +104,10 @@
         </div>
       </div>
 
+      </div>
+      <aside class="home-side">
+      <div class="section-head"><h2 data-i18n="播放列表">播放列表</h2><span class="muted" id="homeQueueCount"></span></div>
+      <div id="homeQueue"></div>
       <div class="home-shortcuts" aria-label="MusicHub">
         <button class="home-shortcut" type="button" onclick="switchView('search')">
           <span class="home-shortcut-icon"><morph-icon data-icon="search" data-size="20" data-stroke="1.8"></morph-icon></span>
@@ -108,15 +126,7 @@
         </button>
       </div>
 
-      <div class="tabs platform-tabs" id="homePlatformTabs">
-        <button class="tab active" data-platform="ne" data-i18n="网易云音乐">网易云音乐</button>
-        <button class="tab" data-platform="qq" data-i18n="QQ 音乐">QQ 音乐</button>
-      </div>
-      <div class="section-head">
-        <div><h2 id="dailyTitle">每日推荐</h2><p class="muted" id="dailySub">登录后为你生成</p></div>
-        <button class="btn btn-ghost btn-sm" onclick="loadHomeContent(true)" data-i18n="刷新">刷新</button>
-      </div>
-      <div id="dailyList" class="song-list empty-state">登录后查看推荐歌曲</div>
+      </aside>
     </section>
 
     <!-- SEARCH -->
@@ -605,7 +615,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.05</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.06</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
