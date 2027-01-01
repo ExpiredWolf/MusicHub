@@ -240,9 +240,9 @@ Section "MusicHub" SecMain
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicHub" "NoRepair" 1
 
   SetShellVarContext current
-  CreateShortCut "$SMPROGRAMS\MusicHub.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}" 0
+  CreateShortCut "$SMPROGRAMS\MusicHub.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}" 0 SW_SHOWNORMAL "" "有趣的全能音乐播放下载工具喵"
   ${If} $CreateDesktopShortcut == "1"
-    CreateShortCut "$DESKTOP\MusicHub.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}" 0
+    CreateShortCut "$DESKTOP\MusicHub.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}" 0 SW_SHOWNORMAL "" "有趣的全能音乐播放下载工具喵"
   ${Else}
     ; Respect the user's choice and remove any stale desktop shortcut.
     Delete "$DESKTOP\MusicHub.lnk"
