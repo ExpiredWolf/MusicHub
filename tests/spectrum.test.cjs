@@ -37,8 +37,8 @@ for (const rate of [44100, 48000, 96000]) {
 }
 function simulate(fps, mono = false) {
   const bands = 43;
-  const sp = { bands };
-  for (const key of ['targetL', 'targetR', 'curL', 'curR', 'fallL', 'fallR']) sp[key] = new Float32Array(bands);
+  const sp = { bands, motion: 0 };
+  for (const key of ['targetL', 'targetR', 'curL', 'curR', 'fastLevels', 'slowLevels']) sp[key] = new Float32Array(bands);
   sp.targetL[5] = 1;
   if (!mono) sp.targetR[5] = 1;
   for (let i = 0; i < fps / 10; i++) ctx.followSpectrumBands(sp, 1 / fps);
@@ -51,16 +51,44 @@ function simulate(fps, mono = false) {
   sp.targetR.fill(0);
   for (let i = 0; i < fps / 10; i++) ctx.followSpectrumBands(sp, 1 / fps);
   const tail = sp.curL[5];
-  assert.ok(tail > .28 && tail < .30);
+  assert.ok(tail > .44 && tail < .46);
   sp.targetL[5] = 1;
   ctx.followSpectrumBands(sp, 1 / fps);
   assert.ok(sp.curL[5] > tail);
-  assert.equal(sp.fallL[5], 0);
   sp.targetL.fill(0);
-  for (let i = 0; i < Math.ceil(fps * .13); i++) ctx.followSpectrumBands(sp, 1 / fps);
+  for (let i = 0; i < Math.ceil(fps * .18); i++) ctx.followSpectrumBands(sp, 1 / fps);
   assert.equal(Math.max(...sp.curL, ...sp.curR), 0);
   return tail;
 }
 assert.ok(Math.abs(simulate(30) - simulate(60)) < 1e-6);
 assert.ok(Math.abs(simulate(60) - simulate(120, true)) < 1e-6);
+function release(fps, activeBands, paused, motion = .09) {
+  const sp = { bands: 43, motion };
+  for (const key of ['targetL', 'targetR', 'curL', 'curR', 'fastLevels', 'slowLevels']) sp[key] = new Float32Array(sp.bands);
+  sp.curL.fill(.8, 0, activeBands);
+  sp.curR.fill(.8, 0, activeBands);
+  const crossing = [];
+  for (let i = 0; i < fps; i++) {
+    const prev = sp.curL[0];
+    if (paused) ctx.decayPausedSpectrum(sp, 1 / fps);
+    else ctx.followSpectrumBands(sp, 1 / fps);
+    const next = sp.curL[0];
+    assert.ok(next >= 0 && next <= prev);
+    for (const h of [.72, .08]) {
+      if (prev > h && next <= h) crossing.push((i + (prev - h) / (prev - next)) / fps);
+    }
+  }
+  assert.equal(sp.curL[0], 0);
+  assert.equal(crossing.length, 2);
+  return (crossing[1] - crossing[0]) * 1000;
+}
+for (const fps of [30, 60, 120, 144]) {
+  assert.ok(Math.abs(release(fps, 1, false) - 109) < 5);
+  assert.ok(Math.abs(release(fps, 43, true) - 166) < 2);
+  assert.ok(release(fps, 43, false) > release(fps, 1, false));
+  assert.ok(release(fps, 43, false, .05) < release(fps, 43, false));
+  assert.ok(release(fps, 43, false, .14) < release(fps, 43, false));
+}
+assert.ok(Math.abs(ctx.spectrumFollow(.25, 0, 1 / 60, 2.6) - (.25 - 7.7 / 60)) < 1e-6);
+assert.equal(ctx.spectrumFollow(.25, .23, 1 / 60, 2.6), .23);
 console.log('spectrum dynamics: ok');

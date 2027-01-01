@@ -80,7 +80,7 @@ const spectrumState = {
   ctx: null, sourceNode: null, splitter: null, silentGain: null,
   analyserL: null, analyserR: null, freqL: null, freqR: null,
   bands: 43, curL: null, curR: null, targetL: null, targetR: null,
-  fallL: null, fallR: null,
+  fastLevels: null, slowLevels: null, motion: 0,
   canvas: null, ctx2d: null, w: 0, h: 0,
   decayRaf: 0, decayActive: false, lastFrameAt: 0,
 };
@@ -251,7 +251,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.4');
+  const display = formatAppVersion(v || '1.1.5');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -5810,26 +5810,58 @@ function spectrumTargets(freq, binHz, levels) {
     }
   }
 }
-function spectrumFollow(values, speeds, i, target, dt) {
-  const current = values[i];
-  if (target >= current) {
-    speeds[i] = 0;
-    values[i] = target + (current - target) * Math.exp(-dt / .023);
-    return;
+// Rates are fractions of full wave height per second. At 60 Hz on a
+// 93 px canvas the final descent is ~12 px/frame, or ~6 when paused.
+const SPECTRUM_END_RATE = 7.7;
+const SPECTRUM_PAUSE_RATE = 3.85;
+function spectrumFollow(current, target, dt, rate) {
+  if (target >= current) return target + (current - target) * Math.exp(-dt / .023);
+  // Integrate both parts if the frame straddles the transition.
+  const bodyTime = Math.min(dt, Math.max(0, current - .25) / rate);
+  return Math.max(target, current - bodyTime * rate - (dt - bodyTime) * SPECTRUM_END_RATE);
+}
+function decayPausedSpectrum(sp, dt) {
+  const drop = SPECTRUM_PAUSE_RATE * dt;
+  let peak = 0;
+  for (let i = 0; i < sp.bands; i++) {
+    sp.curL[i] = Math.max(0, sp.curL[i] - drop);
+    sp.curR[i] = Math.max(0, sp.curR[i] - drop);
+    peak = Math.max(peak, sp.curL[i], sp.curR[i]);
   }
-  // Integrate constant acceleration to avoid an extended exponential tail.
-  const next = current - (speeds[i] + 70 * dt) * dt;
-  values[i] = Math.max(target, next);
-  speeds[i] = next <= target ? 0 : speeds[i] + 140 * dt;
+  return peak;
+}
+function spectrumReleaseRate(sp, dt) {
+  // Compare short and long envelopes. Hold the last motion estimate through
+  // silence so the release itself doesn't register as a new transient.
+  const fast = 1 - Math.exp(-dt / .018), slow = 1 - Math.exp(-dt / .17);
+  let sum = 0, peak = 0, change = 0;
+  for (let i = 0; i < sp.bands; i++) {
+    const level = Math.max(sp.targetL[i], sp.targetR[i]);
+    sp.fastLevels[i] += (level - sp.fastLevels[i]) * fast;
+    sp.slowLevels[i] += (level - sp.slowLevels[i]) * slow;
+    change += Math.abs(sp.fastLevels[i] - sp.slowLevels[i]);
+    peak = Math.max(peak, level);
+    sum += sp.curL[i] + sp.curR[i];
+  }
+  if (peak > .06) sp.motion += (change / sp.bands - sp.motion) * (1 - Math.exp(-dt / .23));
+  const mean = sum / (2 * sp.bands);
+  const density = Math.min(1, Math.max(0, (mean - .12) / .08));
+  // Clear sustained notes promptly and avoid smearing rapid beats together.
+  const distance = Math.max(0, .08 - sp.motion, sp.motion - .11);
+  // Prevent successive loud peaks from keeping the whole canvas elevated.
+  const headroom = Math.min(1, Math.max(0, (mean - .4) / .15));
+  const rate = Math.min(SPECTRUM_END_RATE, 2.4 + 4.5 * Math.min(1, distance / .025) + 1.4 * headroom);
+  return 5.4 + (rate - 5.4) * density;
 }
 function followSpectrumBands(sp, dt) {
+  const rate = spectrumReleaseRate(sp, dt);
   // Share most of the energy, keeping stereo detail even for hard-panned audio.
   for (let i = 0; i < sp.bands; i++) {
     const l = sp.targetL[i], r = sp.targetR[i];
     const shared = Math.max(l, r) * .9;
     const j = sp.bands - 1 - i;
-    spectrumFollow(sp.curL, sp.fallL, i, shared + .1 * l, dt);
-    spectrumFollow(sp.curR, sp.fallR, j, shared + .1 * r, dt);
+    sp.curL[i] = spectrumFollow(sp.curL[i], shared + .1 * l, dt, rate);
+    sp.curR[j] = spectrumFollow(sp.curR[j], shared + .1 * r, dt, rate);
   }
 }
 function spectrumSettingEnabled() {
@@ -5898,8 +5930,8 @@ function ensureSpectrumAudioGraph() {
       sp.curR = new Float32Array(n);
       sp.targetL = new Float32Array(n);
       sp.targetR = new Float32Array(n);
-      sp.fallL = new Float32Array(n);
-      sp.fallR = new Float32Array(n);
+      sp.fastLevels = new Float32Array(n);
+      sp.slowLevels = new Float32Array(n);
     }
     return true;
   } catch (_) { return false; }
@@ -5990,8 +6022,9 @@ function drawPlaySpectrumIdle() {
   ctx.clearRect(0, 0, cw, ch);
   if (sp.curL) sp.curL.fill(0);
   if (sp.curR) sp.curR.fill(0);
-  if (sp.fallL) sp.fallL.fill(0);
-  if (sp.fallR) sp.fallR.fill(0);
+  if (sp.fastLevels) sp.fastLevels.fill(0);
+  if (sp.slowLevels) sp.slowLevels.fill(0);
+  sp.motion = 0;
 }
 // When the song is paused the wave keeps falling smoothly toward the baseline
 // instead of vanishing in a single frame.
@@ -6019,13 +6052,7 @@ function startSpectrumPauseDecay() {
     }
     const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
     last = now;
-    let maxVal = 0;
-    for (let i = 0; i < sp.curL.length; i++) {
-      spectrumFollow(sp.curL, sp.fallL, i, 0, dt);
-      spectrumFollow(sp.curR, sp.fallR, i, 0, dt);
-      if (sp.curL[i] > maxVal) maxVal = sp.curL[i];
-      if (sp.curR[i] > maxVal) maxVal = sp.curR[i];
-    }
+    const maxVal = decayPausedSpectrum(sp, dt);
     if (maxVal < 0.012) {
       sp.decayActive = false; sp.decayRaf = 0;
       drawPlaySpectrumIdle();
