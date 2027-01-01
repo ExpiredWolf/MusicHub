@@ -191,6 +191,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.1.04 按测试音和同步录屏校准频谱位置、波高和回落速度。
      v1.1.05 根据多首歌曲的实测结果调整全屏频谱回落速度。
      v1.1.06 首页增加搜索和播放列表，调整导航及播放控件，修正接口错误和播放状态提示。
+     v1.1.07 歌单和搜索等列表记住浏览位置，设置和账号页重新进入时回到顶部。全屏频谱分层显示左右声道。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 

@@ -35,18 +35,18 @@ for (const rate of [44100, 48000, 96000]) {
   assert.equal(tone(2200, -18), 0);
   assert.equal(tone(500, -90), 0);
 }
-function simulate(fps, mono = false) {
+function simulate(fps, leftOnly = false) {
   const bands = 43;
   const sp = { bands, motion: 0 };
   for (const key of ['targetL', 'targetR', 'curL', 'curR', 'fastLevels', 'slowLevels']) sp[key] = new Float32Array(bands);
   sp.targetL[5] = 1;
-  if (!mono) sp.targetR[5] = 1;
+  if (!leftOnly) sp.targetR[5] = 1;
   for (let i = 0; i < fps / 10; i++) ctx.followSpectrumBands(sp, 1 / fps);
   assert.ok(sp.curL[5] > .98 && sp.curL[5] > sp.curL[4]);
   assert.equal(sp.curL[4], sp.curL[6]);
   assert.equal(sp.curR[5], 0);
-  assert.ok(sp.curR[37] > .88);
-  if (!mono) assert.deepEqual(sp.curL, sp.curR.slice().reverse());
+  if (leftOnly) assert.equal(Math.max(...sp.curR), 0);
+  else assert.deepEqual(sp.curL, sp.curR.slice().reverse());
   sp.targetL.fill(0);
   sp.targetR.fill(0);
   for (let i = 0; i < fps / 10; i++) ctx.followSpectrumBands(sp, 1 / fps);
@@ -58,6 +58,10 @@ function simulate(fps, mono = false) {
   sp.targetL.fill(0);
   for (let i = 0; i < Math.ceil(fps * .18); i++) ctx.followSpectrumBands(sp, 1 / fps);
   assert.equal(Math.max(...sp.curL, ...sp.curR), 0);
+  sp.targetR[8] = 1;
+  ctx.followSpectrumBands(sp, 1 / fps);
+  assert.ok(sp.curR[34] > 0);
+  assert.equal(Math.max(...sp.curL), 0);
   return tail;
 }
 assert.ok(Math.abs(simulate(30) - simulate(60)) < 1e-6);

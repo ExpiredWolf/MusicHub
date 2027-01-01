@@ -26,7 +26,6 @@ const state = {
   searchResultsData: null,
   searchDetail: null,
   libraryPlatform: 'ne',
-  libraryScroll: { ne: { liked: 0, collected: 0, created: 0 }, qq: { liked: 0, collected: 0, created: 0 } },
   libraryCat: 'liked',
   libraryCatByPlatform: { ne: 'liked', qq: 'liked' },
   libraryPlaylist: null,
@@ -251,7 +250,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.6');
+  const display = formatAppVersion(v || '1.1.7');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -1230,10 +1229,35 @@ function renderHomeQueue() {
   }).join('') || `<div class="queue-empty"><morph-icon data-icon="list-music" data-size="30"></morph-icon>${esc(tr('播放列表为空'))}</div>`;
   initMorphIcons(box);
 }
+// Keep browsing positions in memory. Settings and account always start at the top.
+function scrollContext() {
+  switch (state.view) {
+    case 'library': {
+      const detail = state.libraryPlaylist;
+      const pane = detail ? `tracks:${detail.id}` : state.libraryCat;
+      return [`library:${libraryPlatform()}:${pane}`, detail ? 'playlistTracks' : pane === 'liked' ? 'likedList' : 'playlistCards'];
+    }
+    case 'downloads': return [`tasks:${state.taskTab}`, ['convert','repair'].includes(state.taskTab) ? 'convertFileList' : null];
+    case 'search': return [state.searchDetail ? 'searchDetail' : 'search'];
+    case 'home': return [`home:${state.homePlatform}`];
+    default: return [];
+  }
+}
+function saveBrowsePosition() {
+  const [key, id] = scrollContext();
+  if (!key || (state.view === 'library' && state.libraryPlaylist?.loading)) return;
+  const inner = id && $(id);
+  state.viewScroll[key] = { top: document.querySelector('.main').scrollTop, inner: inner?.scrollTop || 0 };
+}
+function restoreBrowsePosition() {
+  const [key, id] = scrollContext();
+  const pos = state.viewScroll[key];
+  const inner = id && $(id);
+  if (inner) inner.scrollTop = pos?.inner || 0;
+  document.querySelector('.main').scrollTop = pos?.top || 0;
+}
 function switchView(view) {
-  const main = document.querySelector('.main');
-  const prevView = state.view;
-  if (main && prevView && prevView !== view) state.viewScroll[prevView] = main.scrollTop || 0;
+  saveBrowsePosition();
   state.view = view;
   if (view !== 'account') qqStopPoll();
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -1243,11 +1267,6 @@ function switchView(view) {
   $('viewSub').textContent = metaSub;
   const gCtl = $('globalTaskControls'); if (gCtl) gCtl.classList.toggle('hidden', view !== 'downloads');
   const libBar = $('libraryPlatformBar'); if (libBar) libBar.classList.toggle('hidden', view !== 'library');
-  // Each top-level page keeps its own main-container scroll position; a page
-  // never inherits a deep scroll position from a previously viewed page (which
-  // made lists appear to jump straight to the bottom).
-  const targetScroll = (prevView === view) ? (state.viewScroll[view] || 0) : (state.viewScroll[view] || 0);
-  if (main) main.scrollTop = targetScroll;
   if (view === 'home') { renderHomeQueue(); loadHomeContent(false); }
   if (view === 'library') {
     const plat = libraryPlatform();
@@ -1262,11 +1281,13 @@ function switchView(view) {
     if (state.taskTab === 'convert' || state.taskTab === 'repair') renderConvertPage();
   }
   if (typeof refreshTaskControlsUi === 'function') refreshTaskControlsUi();
+  restoreBrowsePosition();
 }
 
 async function loadDaily(force = false) { return loadHomeContent(force); }
 
 async function loadHomeContent(force = false) {
+  const request = loadHomeContent.request = (loadHomeContent.request || 0) + 1;
   const el = $('dailyList');
   const p = state.homePlatform;
   const platform = p === 'qq' ? 'qq' : 'ne';
@@ -1284,10 +1305,11 @@ async function loadHomeContent(force = false) {
     renderSkeleton(el, 'song', 8);
     try {
       const songs = await invoke('get_daily');
+      if (request !== loadHomeContent.request) return;
       state.cache.ne.home = songs; state.daily = songs;
       renderSongs(el, songs, tr('暂无每日推荐'));
       $('dailySub').textContent = tr('共 {n} 首 · 每天 6:00 更新', { n: songs.length });
-    } catch (e) { $('dailySub').textContent = tr('加载失败'); renderSongs(el, [], String(e)); }
+    } catch (e) { if (request !== loadHomeContent.request) return; $('dailySub').textContent = tr('加载失败'); renderSongs(el, [], String(e)); }
   } else {
     if (!state.qq) { renderSongs(el, [], tr('请先在「账号」页面登录 QQ 音乐')); $('dailySub').textContent = tr('QQ 音乐未登录'); return; }
     $('dailyTitle').textContent = tr('每日推荐');
@@ -1295,23 +1317,18 @@ async function loadHomeContent(force = false) {
     renderSkeleton(el, 'song', 8);
     try {
       const data = await invoke('qq_daily');
+      if (request !== loadHomeContent.request) return;
       const songs = (data && data.songs) || [];
       state.cache.qq.home = songs;
       renderSongs(el, songs, tr('暂无 QQ 音乐每日推荐'));
       $('dailySub').textContent = tr('共 {n} 首 · QQ 音乐每日推荐', { n: songs.length });
-    } catch (e) { $('dailySub').textContent = tr('加载失败'); renderSongs(el, [], String(e)); }
+    } catch (e) { if (request !== loadHomeContent.request) return; $('dailySub').textContent = tr('加载失败'); renderSongs(el, [], String(e)); }
   }
+  if (state.view === 'home') restoreBrowsePosition();
 }
 
 const LIBRARY_CATS = ['liked', 'collected', 'created'];
 function libraryPlatform() { return state.libraryPlatform === 'qq' ? 'qq' : 'ne'; }
-function libraryCatSlot(platform) {
-  const p = platform === 'qq' ? 'qq' : 'ne';
-  const slot = state.libraryScroll[p] || (state.libraryScroll[p] = { liked: 0, collected: 0, created: 0 });
-  if (slot.collected === undefined) slot.collected = 0;
-  if (slot.created === undefined) slot.created = 0;
-  return slot;
-}
 function isLikedPlaylist(p, platform) {
   const plat = platform || libraryPlatform();
   // NetEase marks the user's own default liked-music playlist with specialType 5
@@ -1325,24 +1342,6 @@ function libraryPlaylistGroups(platform, data) {
   const all = ((data && data.lists) || []).filter(p => !isLikedPlaylist(p, platform));
   if (platform === 'qq') return { collected: [], created: all };
   return { collected: all.filter(p => !!p.subscribed), created: all.filter(p => !p.subscribed) };
-}
-function saveLibraryScroll() {
-  if (state.view !== 'library' || state.libraryPlaylist) return;
-  const slot = libraryCatSlot(libraryPlatform());
-  const cat = state.libraryCat || 'liked';
-  if (cat === 'liked') { const el = $('likedList'); if (el) slot.liked = el.scrollTop; }
-  else { const el = $('playlistCards'); if (el) slot[cat] = el.scrollTop; }
-}
-function restoreLibraryScroll(platform) {
-  const p = platform || libraryPlatform();
-  requestAnimationFrame(() => {
-    if (state.view !== 'library' || state.libraryPlaylist) return;
-    if (libraryPlatform() !== p) return;
-    const slot = libraryCatSlot(p);
-    const cat = state.libraryCat || 'liked';
-    if (cat === 'liked') { const el = $('likedList'); if (el) el.scrollTop = slot.liked || 0; }
-    else { const el = $('playlistCards'); if (el) el.scrollTop = slot[cat] || 0; }
-  });
 }
 function renderLibraryLayout() {
   const detail = state.libraryPlaylist;
@@ -1387,7 +1386,6 @@ function renderLibraryData(data) {
     setupLazyCovers(cards);
   }
   renderLibraryLayout();
-  restoreLibraryScroll(platform);
 }
 function rebuildLikedSet(platform, liked) {
   const set = new Set();
@@ -1477,6 +1475,7 @@ async function loadLibrary(force = false) {
     if (state.view === 'library' && libraryPlatform() === platform) {
       renderLibraryData(data);
       updateFavoriteUI();
+      restoreBrowsePosition();
     }
   } catch (e) {
     if (state.view === 'library' && libraryPlatform() === platform) {
@@ -1487,7 +1486,7 @@ async function loadLibrary(force = false) {
 }
 function switchLibraryCategory(cat) {
   if (!LIBRARY_CATS.includes(cat)) cat = 'liked';
-  saveLibraryScroll();
+  saveBrowsePosition();
   const platform = libraryPlatform();
   state.libraryCat = cat;
   state.libraryCatByPlatform[platform] = cat;
@@ -1497,13 +1496,15 @@ function switchLibraryCategory(cat) {
   const cached = state.cache[platform].library;
   if (cached) renderLibraryData(cached);
   else { renderLibraryLayout(); loadLibrary(false); }
+  restoreBrowsePosition();
 }
 async function loadPlaylist(id) {
   const platform = libraryPlatform();
   const lists = (state.currentLibrary && state.currentLibrary.lists) || [];
   const p = lists.find(x => Number(x.id) === Number(id)) || lists.find(x => x.id === id);
-  saveLibraryScroll();
+  saveBrowsePosition();
   state.libraryPlaylist = { id, name: (p && p.name) || tr('歌单'), platform, loading: true, songs: [], error: '' };
+  const detail = state.libraryPlaylist;
   state.currentPlaylistSongs = [];
   renderLibraryLayout();
   const el = $('playlistTracks');
@@ -1512,17 +1513,16 @@ async function loadPlaylist(id) {
   const main = document.querySelector('.main'); if (main) main.scrollTop = 0;
   try {
     const songs = platform === 'qq' ? await invoke('qq_playlist_tracks', { id }) : await invoke('get_playlist_tracks', { id });
-    if (!state.libraryPlaylist || Number(state.libraryPlaylist.id) !== Number(id) || libraryPlatform() !== platform) return;
+    if (state.libraryPlaylist !== detail || libraryPlatform() !== platform) return;
     state.currentPlaylistSongs = songs || [];
     state.libraryPlaylist.songs = songs || [];
     state.libraryPlaylist.loading = false;
     state.libraryPlaylist.error = '';
     renderLibraryLayout();
     renderSongs(el, songs || [], tr('歌单为空'));
-    el.scrollTop = 0;
-    if (main) main.scrollTop = 0;
+    if (state.view === 'library') restoreBrowsePosition();
   } catch (e) {
-    if (!state.libraryPlaylist || Number(state.libraryPlaylist.id) !== Number(id)) return;
+    if (state.libraryPlaylist !== detail || libraryPlatform() !== platform) return;
     state.libraryPlaylist.loading = false;
     state.libraryPlaylist.error = String(e);
     renderLibraryLayout();
@@ -1532,12 +1532,14 @@ async function loadPlaylist(id) {
 }
 function libraryCategoryBack() {
   if (!state.libraryPlaylist) return;
+  saveBrowsePosition();
   state.libraryPlaylist = null;
   state.currentPlaylistSongs = [];
   const platform = libraryPlatform();
   const main = document.querySelector('.main'); if (main) main.scrollTop = 0;
   const cached = state.cache[platform].library;
   if (cached) renderLibraryData(cached); else { renderLibraryLayout(); loadLibrary(false); }
+  restoreBrowsePosition();
 }
 function closePlaylist() { libraryCategoryBack(); }
 
@@ -1702,6 +1704,7 @@ async function doSearch() {
   if (pTabs) pTabs.classList.remove('hidden');
   if (tTabs) tTabs.classList.remove('hidden');
   closeSearchDetail();
+  resetSearchPosition();
   const status = $('searchStatus');
   const out = $('searchResults');
   const type = state.searchType || 'song';
@@ -1743,6 +1746,7 @@ async function parseLink() {
   const detected = detectLinkPlatform(raw);
   const platform = detected || state.searchPlatform || 'ne';
   closeSearchDetail();
+  resetSearchPosition();
   const out = $('searchResults');
   out.classList.remove('hidden');
   const status = $('searchStatus');
@@ -1793,6 +1797,7 @@ async function openSearchCard(idx) {
   if (!it) return;
   const kind = data.kind, platform = data.platform;
   const detail = { kind, platform, info: it, songs: [], loading: true };
+  saveBrowsePosition();
   state.searchDetail = detail;
   $('searchResults').classList.add('hidden');
   renderSearchDetail();
@@ -1877,21 +1882,27 @@ function renderSearchDetail() {
   if (d.loading) return;
   renderSongs(listEl, d.songs, tr('暂无可下载歌曲'));
 }
+function resetSearchPosition() {
+  delete state.viewScroll.search;
+  delete state.viewScroll.searchDetail;
+  if (state.view === 'search') restoreBrowsePosition();
+}
 function closeSearchDetail() {
+  const returning = !!state.searchDetail;
   state.searchDetail = null;
   const panel = $('searchDetail'); if (panel) panel.classList.add('hidden');
   const out = $('searchResults'); if (out) out.classList.remove('hidden');
+  if (returning && state.view === 'search') restoreBrowsePosition();
 }
 // Put the top of a search result panel (parsed playlist / album / artist) at the
 // top of the scroll container.  Centering a tall panel scrolled deep into the
 // song list and looked like the playlist jumped to its bottom.
 function scrollSearchTargetTop(target) {
-  if (!target) return;
+  if (!target || state.view !== 'search') return;
   const main = document.querySelector('.main');
   if (!main) return;
-  const top = target.getBoundingClientRect().top + main.scrollTop - 12;
+  const top = target.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 12;
   main.scrollTop = Math.max(0, top);
-  state.viewScroll.search = main.scrollTop;
 }
 function batchDownloadSearchDetail() {
   const d = state.searchDetail;
@@ -2299,11 +2310,13 @@ async function removeTask(key) {
   toast(delFile ? tr('已删除记录与歌曲文件：{name}', { name: task.title }) : tr('已从下载列表移除：{name}', { name: task.title }));
 }
 function switchTaskTab(tab) {
+  if (state.view === 'downloads') saveBrowsePosition();
   state.taskTab = ['download', 'convert', 'repair', 'done'].includes(tab) ? tab : 'download';
   if (state.taskTab === 'convert' || state.taskTab === 'repair') state.convert.mode = state.taskTab;
   state.openTaskActions = '';
   renderTasks();
   if (state.taskTab === 'convert' || state.taskTab === 'repair') renderConvertPage();
+  if (state.view === 'downloads') restoreBrowsePosition();
 }
 async function clearActiveTasks() {
   const active = state.tasks.filter(t => t.status !== 'done');
@@ -5868,13 +5881,12 @@ function spectrumReleaseRate(sp, dt) {
 }
 function followSpectrumBands(sp, dt) {
   const rate = spectrumReleaseRate(sp, dt);
-  // Share most of the energy, keeping stereo detail even for hard-panned audio.
+  // Mirror frequency order only. A silent channel must stay flat.
   for (let i = 0; i < sp.bands; i++) {
     const l = sp.targetL[i], r = sp.targetR[i];
-    const shared = Math.max(l, r) * .9;
     const j = sp.bands - 1 - i;
-    sp.curL[i] = spectrumFollow(sp.curL[i], shared + .1 * l, dt, rate);
-    sp.curR[j] = spectrumFollow(sp.curR[j], shared + .1 * r, dt, rate);
+    sp.curL[i] = spectrumFollow(sp.curL[i], l, dt, rate);
+    sp.curR[j] = spectrumFollow(sp.curR[j], r, dt, rate);
   }
 }
 function spectrumSettingEnabled() {
@@ -5924,7 +5936,12 @@ function ensureSpectrumAudioGraph() {
     // analyser branch passes through a silent gain so it is processed without
     // duplicating the sound.
     src.connect(sp.ctx.destination);
-    src.connect(splitter);
+    // Speaker mixing duplicates genuine mono, preserving hard-panned stereo.
+    const stereo = sp.ctx.createGain();
+    stereo.channelCount = 2;
+    stereo.channelCountMode = 'explicit';
+    src.connect(stereo);
+    stereo.connect(splitter);
     splitter.connect(anL, 0);
     splitter.connect(anR, 1);
     anL.connect(silent);
@@ -6601,27 +6618,18 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (state.view === 'downloads') renderTasks();
   }, { capture: true, passive: true });
   window.addEventListener('wheel', onPlayerLyricWheel, { passive: false });
-  const likedListEl = $('likedList');
-  if (likedListEl) likedListEl.addEventListener('scroll', () => {
-    if (state.view !== 'library' || state.libraryPlaylist) return;
-    libraryCatSlot(libraryPlatform()).liked = likedListEl.scrollTop;
-  }, { passive: true });
-  const playlistCardsEl = $('playlistCards');
-  if (playlistCardsEl) playlistCardsEl.addEventListener('scroll', () => {
-    if (state.view !== 'library' || state.libraryPlaylist) return;
-    const cat = state.libraryCat === 'liked' ? 'collected' : (state.libraryCat || 'collected');
-    libraryCatSlot(libraryPlatform())[cat] = playlistCardsEl.scrollTop;
-  }, { passive: true });
-
   const bindPlatform = (id, key, onChange) => {
     document.querySelectorAll(`#${id} .tab`).forEach(b => b.addEventListener('click', () => {
-      if (key === 'libraryPlatform' && state.view === 'library') saveLibraryScroll();
+      if (key === 'libraryPlatform' || key === 'homePlatform') saveBrowsePosition();
       document.querySelectorAll(`#${id} .tab`).forEach(x => x.classList.toggle('active', x === b));
       state[key] = b.dataset.platform;
       if (onChange) onChange();
     }));
   };
-  bindPlatform('homePlatformTabs', 'homePlatform', () => loadHomeContent(false));
+  bindPlatform('homePlatformTabs', 'homePlatform', () => {
+    loadHomeContent(false);
+    restoreBrowsePosition();
+  });
   bindPlatform('searchPlatformTabs', 'searchPlatform', () => {
     closeSearchDetail();
     const kw = $('searchInput').value.trim();
@@ -6644,6 +6652,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const main = document.querySelector('.main'); if (main) main.scrollTop = 0;
     loadLibrary(false);
     renderLibraryLayout();
+    restoreBrowsePosition();
   });
   // Gear quick-settings popover: close when clicking elsewhere or pressing Esc.
   document.addEventListener('pointerdown', (e) => {
