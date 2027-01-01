@@ -99,7 +99,7 @@ fn ensure_start_menu_shortcut_inner() -> Result<(), String> {
     let exe_w = HSTRING::from(exe.to_string_lossy().as_ref());
     let lnk_w = HSTRING::from(lnk_path.to_string_lossy().as_ref());
     let workdir = exe.parent().map(|p| HSTRING::from(p.to_string_lossy().as_ref())).unwrap_or_default();
-    let desc = HSTRING::from("有趣的全能音乐播放下载工具喵");
+    let desc = HSTRING::from("有趣的全能音乐下载播放工具喵~");
 
     unsafe {
         let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
