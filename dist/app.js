@@ -6420,7 +6420,7 @@ function closePlayerView() {
   $('playQueuePanel').classList.add('hidden');
   state.player.queueOpen = false;
   state.player.lyricSizeOpen = false;
-  setLyricToolsVisible(false);
+  hideLyricToolsNow();
   syncLyricToolsUI();
 }
 function watchMiniTitle() {
@@ -6531,6 +6531,12 @@ function syncPlayView(forceMeta = false) {
   const qsub = $('playQueueSub'); if (qsub) qsub.textContent = tr('{n} 首', { n: qlen });
   renderPlayQueueIfOpen();
   if (state.coverFlow && state.coverFlow.open) refreshCoverFlowPlaying();
+}
+function setProgressBuffering(on) {
+  const v = !!on;
+  if (state.player.buffering === v) return;
+  state.player.buffering = v;
+  document.querySelectorAll('#playerBar .player-progress, .play-progress-row').forEach(el => el.classList.toggle('is-buffering', v));
 }
 function syncPlayerProgressTimes() {
   const prog = document.querySelector('#playerBar .player-progress');
@@ -6958,13 +6964,43 @@ function setLyricToolsVisible(visible, delay = 0) {
   };
   if (delay > 0) lyricToolsHideTimer = setTimeout(hide, delay); else hide();
 }
+let lyricTouchHideTimer = 0;
+function hideLyricToolsNow() {
+  if (lyricTouchHideTimer) { clearTimeout(lyricTouchHideTimer); lyricTouchHideTimer = 0; }
+  const tools = $('playLyricTools');
+  if (tools) tools.classList.remove('is-visible');
+}
+function revealLyricToolsForTouch() {
+  setLyricToolsVisible(true);
+  if (lyricTouchHideTimer) clearTimeout(lyricTouchHideTimer);
+  // Keep touch users from being left with hovering-only tools: reveal on the
+  // first tap and fade them back out after a few seconds of inactivity.
+  lyricTouchHideTimer = setTimeout(hideLyricToolsNow, 6000);
+}
 function initLyricTools() {
   const wrap = document.querySelector('.play-lyrics-wrap'), tools = $('playLyricTools');
   if (!wrap || !tools) return;
-  wrap.addEventListener('mouseenter', () => setLyricToolsVisible(true));
-  wrap.addEventListener('mouseleave', () => setLyricToolsVisible(false, 180));
-  tools.addEventListener('mouseenter', () => setLyricToolsVisible(true));
-  tools.addEventListener('mouseleave', () => setLyricToolsVisible(false, 180));
+  wrap.addEventListener('mouseenter', () => { if (lastPointerType === 'mouse') setLyricToolsVisible(true); });
+  wrap.addEventListener('mouseleave', () => { if (lastPointerType === 'mouse') setLyricToolsVisible(false, 180); });
+  tools.addEventListener('mouseenter', () => { if (lastPointerType === 'mouse') setLyricToolsVisible(true); });
+  tools.addEventListener('mouseleave', () => { if (lastPointerType === 'mouse') setLyricToolsVisible(false, 180); });
+  tools.addEventListener('pointerdown', () => { if (lastPointerType !== 'mouse' || isTouchUi()) revealLyricToolsForTouch(); }, true);
+  // Touch devices have no hover: the first tap on the lyrics area only reveals
+  // the lyric-size / translate tools (no accidental seek); once they are shown,
+  // tapping a lyric line seeks as usual. Tool buttons never seek.
+  wrap.addEventListener('click', (e) => {
+    const touchLike = lastPointerType !== 'mouse' || isTouchUi();
+    if (!touchLike) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (t && t.closest('#playLyricTools')) { revealLyricToolsForTouch(); return; }
+    if (!tools.classList.contains('is-visible')) {
+      e.preventDefault();
+      e.stopPropagation();
+      revealLyricToolsForTouch();
+      return;
+    }
+    revealLyricToolsForTouch();
+  }, true);
   syncLyricToolsUI();
 }
 function handleLyricZoomKey(e) {
@@ -7441,6 +7477,7 @@ function clearAudioStartup(a) {
 }
 function failAudio(a, reason) {
   clearAudioStartup(a);
+  setProgressBuffering(false);
   a.pause();
   a.removeAttribute('src');
   a.load();
@@ -7460,6 +7497,7 @@ function startAudio(a, info, s, reqId) {
   a.onplaying = () => {
     if (!current() || a.paused) return;
     clearAudioStartup(a);
+    setProgressBuffering(false);
     setActualQuality(info);
     const quality = trQuality(info.label || info.quality || '');
     toast(info.degraded ? tr('正在播放：{name}（已自动降级为 {quality}）', { name: s.name, quality }) : tr('正在播放：{name}', { name: s.name }));
@@ -7493,6 +7531,7 @@ async function playCurrent(keepTime = false) {
   a.load();
   state.player.loadedKey = '';
   a.loop = state.player.mode === 'single';
+  setProgressBuffering(true);
   $('playerTitle').textContent = s.name || tr('未知歌曲');
   $('playerArtist').innerHTML = playerMetaHtml(s) || esc(s.artist || '');
   updateNowPlayingSource(s);
@@ -7934,13 +7973,18 @@ window.addEventListener('DOMContentLoaded', async () => {
     savePlaybackSession(false);
   });
   a.addEventListener('play', () => { updatePlayIcons(); updateProgressUI(a); syncPlayLyrics(); syncCoverFlowLyric(); ensureSpectrumAudioGraph(); cancelSpectrumDecay(); updatePlaySpectrum(); startPlayerLoop(); pushSmtc(true); savePlaybackSession(true); });
-  a.addEventListener('pause', () => { updatePlayIcons(); syncCoverFlowLyric(); startSpectrumPauseDecay(); pushSmtc(true); savePlaybackSession(true); });
-  a.addEventListener('ended', () => { nextSong(true); });
+  a.addEventListener('pause', () => { setProgressBuffering(false); updatePlayIcons(); syncCoverFlowLyric(); startSpectrumPauseDecay(); pushSmtc(true); savePlaybackSession(true); });
+  a.addEventListener('ended', () => { setProgressBuffering(false); nextSong(true); });
+  a.addEventListener('loadstart', () => setProgressBuffering(true));
+  a.addEventListener('waiting', () => setProgressBuffering(true));
+  a.addEventListener('stalled', () => setProgressBuffering(true));
+  a.addEventListener('canplay', () => setProgressBuffering(false));
+  a.addEventListener('playing', () => setProgressBuffering(false));
   a.addEventListener('loadedmetadata', () => { syncPlayView(false); updateProgressUI(a); syncPlayLyrics(); syncCoverFlowLyric(); pushSmtc(true); savePlaybackSession(true); });
   a.addEventListener('durationchange', () => { updateProgressUI(a); pushSmtc(true); });
   a.addEventListener('seeking', () => { updateProgressUI(a); syncPlayLyrics(); syncCoverFlowLyric(); });
   a.addEventListener('error', () => {
-    if (a.src && a.error) failAudio(a, tr('音频加载失败'));
+    if (a.src && a.error) { setProgressBuffering(false); failAudio(a, tr('音频加载失败')); }
   });
   a.addEventListener('seeked', () => { updateProgressUI(a); syncPlayLyrics(); syncCoverFlowLyric(); pushSmtc(true); savePlaybackSession(true); });
   const seekByPct = (v) => {

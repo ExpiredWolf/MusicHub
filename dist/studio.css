@@ -779,3 +779,28 @@ html[data-theme="light"] .track-like:hover, html[data-theme="light"] .track-like
 }
 #playerBar .player-progress input[type=range] { min-width: 0; flex: 1 1 44px; }
 #playerBar .player-progress.times-hidden #timeCur, #playerBar .player-progress.times-hidden #timeDur { display: none; }
+/* Skeleton-screen shimmer on the unplayed remainder of the progress bar while
+   a song is loading, buffering or stalled. The played part stays solid. */
+@keyframes progressBufferSkeleton {
+  from { background-position: 250% 0, 0 0; }
+  to { background-position: -150% 0, 0 0; }
+}
+.player-progress.is-buffering input[type=range]::-webkit-slider-runnable-track,
+.play-progress-row.is-buffering input[type=range]::-webkit-slider-runnable-track {
+  background-image:
+    linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.58) 50%, rgba(255,255,255,0) 100%),
+    linear-gradient(to right, rgba(255,255,255,.92) 0%, rgba(255,255,255,.92) var(--pct), rgba(255,255,255,.2) var(--pct), rgba(255,255,255,.2) 100%);
+  background-size: 55% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  background-position: 250% 0, 0 0;
+  animation: progressBufferSkeleton 1.25s linear infinite;
+}
+html[data-theme="light"] .player-progress.is-buffering input[type=range]::-webkit-slider-runnable-track {
+  background-image:
+    linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.72) 50%, rgba(255,255,255,0) 100%),
+    linear-gradient(to right, #444 0%, #444 var(--pct), rgba(0,0,0,.18) var(--pct), rgba(0,0,0,.18) 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-progress.is-buffering input[type=range]::-webkit-slider-runnable-track,
+  .play-progress-row.is-buffering input[type=range]::-webkit-slider-runnable-track { animation-duration: 2.4s; }
+}
