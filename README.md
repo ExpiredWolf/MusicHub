@@ -76,7 +76,7 @@ MusicHub 是一个基于 **Rust + Tauri 2 + WebView2** 的 Windows 桌面音乐�
 - **性能与资源占用**
   - Release 构建使用 `opt-level = "s"`、Thin LTO 和 8 个代码生成单元，允许并行构建；启用 `panic = "abort"` 和 strip 以控制体积。
   - 实时频谱优先复用已开启的 Web Audio `AnalyserNode` 与播放页逐帧循环，暂停、离开播放页、打开 Cover Flow 或关闭频谱时自动停止绘制，不额外常驻动画循环。
-  - WebView2 自动优先请求高性能独立显卡（`--force_high_performance_gpu`），并启用 GPU 光栅化（`--enable-gpu-rasterization`）；无独立显卡时自动回退到集成显卡。封面流与界面动画使用 `transform` / `opacity` 合成层，并以 `will-change` 提示浏览器提前提升到 GPU 图层。
+  - 开启界面动画时，启动应用会请求 WebView2 优先使用高性能显卡并启用 GPU 光栅化。关闭后重启，应用不再指定显卡偏好。实际使用的显卡由 Windows、驱动和 WebView2 决定。
   - 歌词逐字同步缓存行 / 词节点，仅在实际状态变化时写入样式；播放页逐帧刷新仅在歌曲正在播放、播放页可见且未打开 Cover Flow 时运行，暂停或打开 Cover Flow 后自动停止，关闭后立即恢复并同步。
   - 进度条 / 时间文本仅在数值变化时更新 DOM；封面 data URL 缓存限制为 16 项，移除或关闭 Cover Flow 封面时立即释放图片引用；外部传入的 WebView2 参数（如调试参数）会原样保留并追加 GPU 参数。
 - **默认下载目录**
@@ -171,6 +171,11 @@ MusicHub/
 ├─ LICENSE
 └─ THIRD_PARTY_NOTICES.md
 ```
+
+## v1.1.11 更新摘要
+
+- 页面、弹窗、播放列表、封面流和按钮使用统一的过渡动画。切歌时复用播放列表，减少重复渲染。
+- 在「设置 → 界面与显示 → 界面动画」可随时关闭动效。开启时仍尊重系统的减少动态效果偏好，音乐频谱保留独立开关。
 
 ## v1.1.10 更新摘要
 

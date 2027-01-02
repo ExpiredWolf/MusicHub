@@ -1375,6 +1375,7 @@ struct Settings {
     coverflow_lyrics: String,
     spectrum_enabled: bool,
     liquid_glass: bool,
+    ui_animations: bool,
     auto_number: bool,
     /// Delete the downloaded audio file when its download record is removed.
     delete_file_on_record_remove: bool,
@@ -1429,6 +1430,7 @@ impl Default for Settings {
             coverflow_lyrics: "auto".into(),
             spectrum_enabled: true,
             liquid_glass: true,
+            ui_animations: true,
             auto_number: false,
             delete_file_on_record_remove: true,
             convert_format: "mp3".into(),
@@ -5817,7 +5819,9 @@ fn main() {
         notify_existing_instance();
         return;
     }
-    configure_webview_gpu();
+    if load_settings().ui_animations {
+        configure_webview_gpu();
+    }
     register_app_identity();
     if let Err(e) = ensure_start_menu_shortcut() {
         eprintln!("MusicHub Start Menu shortcut failed: {e}");
@@ -6038,6 +6042,9 @@ mod fuzzy_match_tests {
         assert!(login_available("", true));
         let d = Settings::default();
         assert!(serde_json::from_str::<Settings>("{}").unwrap().liquid_glass);
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().ui_animations);
+        let still: Settings = serde_json::from_str(r#"{"ui_animations":false}"#).unwrap();
+        assert_eq!(serde_json::to_value(still).unwrap()["ui_animations"], false);
         let flat: Settings = serde_json::from_str(r#"{"liquid_glass":false}"#).unwrap();
         assert_eq!(serde_json::to_value(flat).unwrap()["liquid_glass"], false);
         assert_eq!(d.repair_match_mode, "exact");

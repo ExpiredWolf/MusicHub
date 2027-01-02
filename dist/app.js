@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.10');
+  const display = formatAppVersion(v || '1.1.11');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -3858,11 +3858,15 @@ function effectiveTheme() {
 function applyThemeSetting() {
   const theme = effectiveTheme();
   document.documentElement.classList.toggle('liquid-glass', state.settings?.liquid_glass !== false);
+  document.documentElement.classList.toggle('motion-off', state.settings?.ui_animations === false);
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themePref = (state.settings && state.settings.theme) || 'system';
   document.documentElement.style.colorScheme = theme;
   refreshSystemAccent();
 }
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => motionPreference.matches || state.settings?.ui_animations === false;
+const scrollBehavior = () => reduceMotion() ? 'auto' : 'smooth';
 const settingsSections = [];
 const optionGroups = new Map();
 function syncSettingsDependencies() {
@@ -3930,12 +3934,17 @@ function updateSettingsAnchor() {
   const line=nav.getBoundingClientRect().bottom+12;
   const last=main.scrollTop+main.clientHeight>=main.scrollHeight-2;
   const current=last ? settingsSections.at(-1) : settingsSections.filter(x=>x.section.getBoundingClientRect().top<=line).pop() || settingsSections[0];
-  if (current.button.getAttribute('aria-current')==='location') return;
+  const b=current.button;
+  const left=b.offsetLeft, width=b.offsetWidth, visibleWidth=nav.clientWidth;
+  const outside=left<nav.scrollLeft || left+width>nav.scrollLeft+visibleWidth;
+  if (b.getAttribute('aria-current')==='location' &&
+      nav.style.getPropertyValue('--marker-x')===`${left}px` &&
+      nav.style.getPropertyValue('--marker-width')===String(width)) return;
+  nav.style.setProperty('--marker-x',`${left}px`);
+  nav.style.setProperty('--marker-width',String(width));
   nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
   current.button.setAttribute('aria-current','location');
-  const b=current.button;
-  if (b.offsetLeft<nav.scrollLeft || b.offsetLeft+b.offsetWidth>nav.scrollLeft+nav.clientWidth)
-    nav.scrollLeft=b.offsetLeft-(nav.clientWidth-b.offsetWidth)/2;
+  if (outside) nav.scrollTo({left:left-(visibleWidth-width)/2,behavior:scrollBehavior()});
 }
 function applySettingsTab() {
   for (const {button,heading} of settingsSections) button.textContent=heading?.textContent.trim() || tr('关于');
@@ -3946,8 +3955,8 @@ function switchSettingsTab(tab) {
   const target=$(tab) || document.querySelector(`[data-settings-pane="${tab}"] .settings-group`);
   if (!target) return;
   const main=document.querySelector('.main');
-  main.scrollTop += target.getBoundingClientRect().top-main.getBoundingClientRect().top-$('settingsTabs').offsetHeight-8;
-  updateSettingsAnchor();
+  const top=main.scrollTop+target.getBoundingClientRect().top-main.getBoundingClientRect().top-$('settingsTabs').offsetHeight-8;
+  main.scrollTo({top,behavior:scrollBehavior()});
 }
 function renderSettings() {
   const raw = state.settings || {};
@@ -3974,6 +3983,7 @@ function renderSettings() {
   set('setCoverflowLyrics', s.coverflow_lyrics || 'auto');
   set('setSpectrumEnabled', s.spectrum_enabled === false ? 'off' : 'on');
   set('setLiquidGlass', s.liquid_glass !== false);
+  set('setUiAnimations', s.ui_animations !== false);
   set('setAutoNumber', s.auto_number ? 'on' : 'off');
   set('setProgressiveCover', s.progressive_cover !== false);
   set('setDeleteFileWithRecord', s.delete_file_on_record_remove !== false);
@@ -4105,6 +4115,7 @@ function collectSettingsFromDom() {
     language: normalizeLangPref($('setLanguage') ? $('setLanguage').value : (cur.language || 'auto')),
     progressive_cover: chk('setProgressiveCover', cur.progressive_cover !== false),
     liquid_glass: chk('setLiquidGlass', cur.liquid_glass !== false),
+    ui_animations: chk('setUiAnimations', cur.ui_animations !== false),
     coverflow_lyrics: $('setCoverflowLyrics') ? $('setCoverflowLyrics').value : (cur.coverflow_lyrics || 'auto'),
     spectrum_enabled: $('setSpectrumEnabled') ? $('setSpectrumEnabled').value !== 'off' : (cur.spectrum_enabled !== false),
     auto_number: $('setAutoNumber') ? $('setAutoNumber').value === 'on' : !!cur.auto_number,
@@ -4772,6 +4783,7 @@ async function animateCoverFlowTo(target) {
     while (cf.open && token === cf.slideToken) {
       const to = cf.slideTarget;
       if (to === cf.index) break;
+      if (reduceMotion()) { cf.index=to; layoutCoverFlow(); break; }
       const delta = to - cf.index;
       const ad = Math.abs(delta);
       if (ad <= 4) {
@@ -5214,7 +5226,11 @@ function closeCoverFlow() {
   if (flow) flow.classList.remove('cf-dragging', 'cf-mouse-active');
   const pv = $('playView');
   if (pv) pv.classList.remove('cover-flow-open');
-  clearCoverFlowTrack();
+  // Preserve the artwork while the outgoing overlay fades, even on rapid re-entry.
+  const release = () => { if (!cf.open) clearCoverFlowTrack(); };
+  const exit = flow?.getAnimations().find(a=>a.transitionProperty==='opacity');
+  if (exit) exit.finished.then(release,release);
+  else release();
   stopCoverFlowLyricLoop();
   const lyricEl = $('coverFlowLyric');
   if (lyricEl) {
@@ -5544,9 +5560,21 @@ function togglePlaylistPanel(force) {
 }
 function renderPlayQueue() {
   const list = state.player.queue || [];
+  const box = $('playQueueList');
+  // Changing tracks used to replace the whole list several times per click.
+  if (list.length && box.queueRef === list && box.queueLang === state.language &&
+      box.childElementCount === list.length) {
+    const next = box.children[state.player.index];
+    if (next && !next.classList.contains('active')) {
+      box.querySelector('.active')?.classList.remove('active');
+      next.classList.add('active');
+    }
+    return;
+  }
+  box.queueRef = list;
+  box.queueLang = state.language;
   $('playQueueCount').textContent = list.length;
   $('playQueueSub').textContent = tr('{n} 首', { n: list.length });
-  const box = $('playQueueList');
   if (!list.length) { box.innerHTML = `<div class="play-queue-empty">${tr('播放列表为空')}</div>`; setupLazyCovers(box); return; }
   box.innerHTML = list.map((s, i) => `<button class="play-queue-item ${i === state.player.index ? 'active' : ''}" onclick="playQueueIndex(${i})">
     ${s.pic ? `<img class="lazy-cover" alt="" data-cover-src="${esc(s.pic)}" decoding="async">` : '<div class="play-queue-cover"></div>'}
@@ -5727,7 +5755,7 @@ function scrollLyricIntoCenter(box, el, smooth = true) {
   // Keep the active line near the top of the lyrics area (about one previous
   // line group above it), matching the reference player layout.
   const target = el.offsetTop - box.clientHeight * 0.14;
-  box.scrollTo({ top: Math.max(0, target), behavior: smooth ? 'smooth' : 'auto' });
+  box.scrollTo({ top: Math.max(0, target), behavior: smooth ? scrollBehavior() : 'auto' });
 }
 function syncPlayLyrics() {
   const box = $('playLyrics');
@@ -6735,6 +6763,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, { capture: true, passive: true });
   // Settings auto-save (no explicit save button anymore).
   $('setLiquidGlass').addEventListener('change', () => autoSaveSettings(true));
+  $('setUiAnimations').addEventListener('change', () => autoSaveSettings(true));
   ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairMetaWrite', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;

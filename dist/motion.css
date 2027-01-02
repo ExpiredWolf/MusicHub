@@ -1,0 +1,140 @@
+/* Keep movement independent of the audio clock and of user-driven dragging. */
+:root {
+  --ease-out: cubic-bezier(.18,.78,.22,1);
+  --ease-glide: cubic-bezier(.35,0,.15,1);
+  --touch: 160ms var(--ease-out);
+  --glide: 270ms var(--ease-out);
+}
+/* The panel is nearly opaque. Avoid sampling the whole moving player behind it. */
+#playQueuePanel { backdrop-filter:none; background:#101013; }
+.play-queue-item {
+  flex-shrink:0;
+  content-visibility:auto;
+  contain-intrinsic-block-size:auto 36px;
+}
+@keyframes arrive {
+  from { opacity:0; translate:0 7px; }
+  to { opacity:1; translate:0 0; }
+}
+@keyframes settle {
+  from { opacity:0; scale:.965; }
+  to { opacity:1; scale:1; }
+}
+@keyframes confirm-choice {
+  0% { scale:.88; }
+  48% { scale:1.09; }
+  100% { scale:1; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .view.active, .library-pane:not(.hidden), .tasks-pane:not(.hidden),
+  .convert-options:not(.hidden), .login-pane:not(.hidden), #searchDetail:not(.hidden),
+  #searchResults:not(.hidden), .library-sub-header:not(.hidden) {
+    animation:arrive var(--glide);
+  }
+  /* Animate one list surface, never hundreds of individual track layers. */
+  .song-list:has(> .track), .playlist-grid:has(> .playlist-card:not(.skeleton-card)),
+  .play-song-title .meta-link,
+  .play-song-album .meta-link, .play-song-artist .meta-link, #playerTitle span:not(.marquee) {
+    animation:arrive 230ms var(--ease-out);
+  }
+  .lazy-cover[src], .player-cover-wrap.has-cover .player-cover, .qr-loading + img.show {
+    animation:settle var(--glide);
+  }
+  .main,.sidebar,.player-bar,.panel,.settings-group,.modal,.topbar {
+    transition:background-color var(--glide),color var(--touch);
+  }
+  .nav-item,.tab,.btn,.icon-btn,.play-ctrl,.play-mode-btn,.play-pill-btn,
+  .play-icon-btn,.task-tool-btn,.task-ctl-btn,.task-action-btn,.avatar-btn,
+  .home-shortcut,.playlist-card,.result-card,.queue-preview,.play-queue-item,
+  .player-cover-wrap,.modal-close,.titlebar-btn,.track button,.meta-link,
+  .option-group label,.select,.input,#settingsTabs button,.track.song-row {
+    transition:background-color var(--touch),color var(--touch),box-shadow var(--glide),
+      opacity var(--touch),scale var(--glide),transform var(--glide),outline-color var(--touch);
+  }
+  :is(.btn,.icon-btn,.play-ctrl,.play-mode-btn,.play-pill-btn,.play-icon-btn,
+     .task-tool-btn,.task-ctl-btn,.task-action-btn,.avatar-btn,.modal-close,
+     .track-download,.track-like,.player-cover-wrap):hover:not(:disabled) { scale:1.035; }
+  :is(.btn,.icon-btn,.play-ctrl,.play-mode-btn,.play-pill-btn,.play-icon-btn,
+     .task-tool-btn,.task-ctl-btn,.task-action-btn,.avatar-btn,.modal-close,
+     .track-download,.track-like,.player-cover-wrap,.nav-item,.tab,.playlist-card,
+     .home-shortcut,.result-card):active:not(:disabled) {
+    scale:.955; transition-duration:85ms;
+  }
+  .track-like svg { transition:fill var(--touch),stroke var(--touch); }
+  .track-like[aria-pressed=true] svg, .option-group:focus-within input:checked { animation:confirm-choice 260ms var(--ease-out); }
+  .track:not(:hover,:focus-within) .track-download { scale:.9; }
+  .track .track-index { position:relative; }
+  .track .track-index span, .track .track-index::before {
+    display:block; grid-area:1/1; transition:opacity var(--touch),scale var(--touch);
+  }
+  .track .track-index::before {
+    content:""; width:11px; height:13px; background:currentColor;
+    clip-path:polygon(0 0,100% 50%,0 100%); opacity:0; scale:.75;
+  }
+  .track:is(:hover,:focus-within) .track-index::before { border:none; margin:0; opacity:1; scale:1; }
+  .track:is(:hover,:focus-within) .track-index span { display:block; opacity:0; scale:.8; }
+  .switch-slider,.switch-slider::after,.convert-check input,.convert-check input::after {
+    transition:background-color var(--touch),transform var(--glide),box-shadow var(--touch);
+  }
+  .switch:hover .switch-slider { box-shadow:0 0 0 3px color-mix(in srgb,currentColor 9%,transparent); }
+  .nav-item.active::before { animation:settle var(--glide); }
+  #settingsTabs [aria-current]::after { display:none; }
+  #settingsTabs::after {
+    content:""; position:absolute; bottom:0; left:0; height:3px; width:1px; transform-origin:left;
+    background:var(--studio-accent-text); border-radius:3px; pointer-events:none;
+    transform:translateX(var(--marker-x,0px)) scaleX(var(--marker-width,0)); transition:transform var(--glide);
+  }
+  .play-lyric-line,.play-lyric-trans { transition:color var(--touch); }
+  .play-top,.play-control-row,.play-progress-row,.play-spectrum-wrap,.cover-flow-top,.cover-flow-nav,
+  .play-source,.play-song-album,.play-actual-quality { transition-timing-function:var(--ease-glide); }
+  .play-queue-item .lazy-cover,.track .song-cover { transition:scale var(--glide); }
+  .play-queue-item:hover .lazy-cover,.track:hover .song-cover { scale:1.04; }
+  .play-queue-item.active .play-queue-name-text { color:rgb(var(--theme-rgb)); }
+  .play-queue-name-text { transition:color var(--touch); }
+  #playQueuePanel { transition:transform 340ms var(--ease-out),opacity 220ms ease,visibility 340ms; }
+  #playQueuePanel.hidden { transition-duration:240ms,190ms,240ms; }
+  #playView:not(.hidden) .play-cover-frame { animation:settle 360ms var(--ease-out); }
+  #playView:not(.hidden) .play-control-row { animation:arrive 340ms var(--ease-out); }
+  .modal-mask:not(.hidden) .modal { animation:settle var(--glide); }
+  .convert-quick-popover,.toast,.modal-mask,.play-view,.cover-flow { animation:arrive var(--glide); }
+  @supports (transition-behavior:allow-discrete) {
+    /* display changes only after the exit transition. No JS timers or cloned views. */
+    :is(.convert-quick-popover,.toast,.modal-mask,.play-view,.cover-flow) {
+      animation:none; opacity:1; translate:0 0;
+      transition:opacity 230ms var(--ease-glide),translate 320ms var(--ease-out),display 320ms allow-discrete;
+    }
+    .convert-quick-popover { --enter-y:-8px; }
+    .play-view { --enter-y:26px; }
+    .modal-mask { --enter-y:0px; }
+    :is(.convert-quick-popover,.toast,.modal-mask,.play-view,.cover-flow).hidden {
+      pointer-events:none; opacity:0; translate:0 var(--enter-y,10px);
+      transition-duration:180ms,180ms,180ms;
+    }
+    @starting-style {
+      :is(.convert-quick-popover,.toast,.modal-mask,.play-view,.cover-flow):not(.hidden) {
+        opacity:0; translate:0 var(--enter-y,10px);
+      }
+    }
+    #playQualitySelect::picker(select) {
+      opacity:0; translate:0 6px;
+      transition:opacity var(--touch),translate var(--glide),display 200ms allow-discrete,overlay 200ms allow-discrete;
+    }
+    #playQualitySelect:open::picker(select) { opacity:1; translate:0 0; }
+    @starting-style {
+      #playQualitySelect:open::picker(select) { opacity:0; translate:0 6px; }
+    }
+    #playQualitySelect::picker-icon { transition:rotate var(--glide); }
+    #playQualitySelect:open::picker-icon { rotate:180deg; }
+    #playQualitySelect option { transition:color var(--touch),background-color var(--touch); }
+  }
+}
+#motionHint { margin-top:4px; font-size:12px; line-height:1.5; }
+html.motion-off, html.motion-off *, html.motion-off *::before, html.motion-off *::after {
+  animation:none!important; transition:none!important; scroll-behavior:auto!important;
+}
+html.motion-off #playQualitySelect::picker-icon, html.motion-off #playQualitySelect::picker(select) {
+  animation:none!important; transition:none!important; scroll-behavior:auto!important;
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
+}

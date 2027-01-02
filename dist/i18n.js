@@ -2,6 +2,8 @@
 // Keys are the Simplified Chinese source strings; English is a redesigned UI copy.
 (function () {
   const EN = {
+    '界面动画': 'Interface animations',
+    '动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。': 'Animations change immediately. After restart, enabling them requests the discrete GPU. Otherwise, Windows chooses.',
     '液态玻璃按钮': 'Liquid glass buttons',
     '关于': 'About', '时长': 'Time', '歌曲': 'Song', '播放': 'Play', '较高': 'High',
     // Brand / navigation / account area
@@ -641,6 +643,8 @@
 
 
   const ZH_HANT = {
+    '界面动画': '介面動畫',
+    '动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。': '動畫開關立即生效。重新啟動後，開啟時優先使用獨立顯示卡，關閉時由系統選擇。',
     '液态玻璃按钮': '液態玻璃按鈕',
     '关于': '關於', '时长': '時長', '歌曲': '歌曲', '播放': '播放', '较高': '較高',
     "两个平台默认分别保存到系统「音乐」文件夹下的「Music_Hub/Netease_Download」和「Music_Hub/QQ_Music_Download」，安装程序与应用启动时会自动创建；点击下载位置文本框可直接选择文件夹，右侧「打开」可查看目录。所有设置修改后会自动保存。下载整理采用兼容模式：标签按标准写入（MP3 使用 ID3v2.3，FLAC / Ogg Vorbis 使用 Vorbis Comments，M4A 使用 iTunes ilst），封面默认为正方形 JPEG 500×500 或以下（高质量专辑封面开启时以最高像素写入，仍为标准 JPEG），文本剔除非法字符；音频数据不会降级，仅在不兼容时通过 FFmpeg 转为同质量的兼容格式，并通过完整解码与标签校验后才会输出文件。": "兩個平臺預設分別儲存到系統「音樂」資料夾下的「Music_Hub/Netease_Download」和「Music_Hub/QQ_Music_Download」，安裝程式與應用啟動時會自動建立；點選下載位置文字框可直接選擇資料夾，右側「開啟」可檢視目錄。所有設定修改後會自動儲存。下載整理採用相容模式：標籤按標準寫入（MP3 使用 ID3v2.3，FLAC / Ogg Vorbis 使用 Vorbis Comments，M4A 使用 iTunes ilst），封面預設為正方形 JPEG 500×500 或以下（高品質專輯封面開啟時以最高畫素寫入，仍為標準 JPEG），文字剔除非法字元；音訊資料不會降級，僅在不相容時透過 FFmpeg 轉為同品質的相容格式，並透過完整解碼與標籤校驗後才會輸出檔案。",

@@ -6,6 +6,7 @@
   <title>MusicHub</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="motion.css">
 </head>
 <body>
 <div class="titlebar" id="titlebar">
@@ -597,6 +598,13 @@
                 <label class="switch"><input type="checkbox" id="setProgressiveCover"><span class="switch-slider"></span></label>
               </div>
               <div class="settings-row">
+                <div>
+                  <label class="settings-row-label" for="setUiAnimations" data-i18n="界面动画">界面动画</label>
+                  <div class="muted" id="motionHint" data-i18n="动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。">动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="setUiAnimations" aria-describedby="motionHint" checked><span class="switch-slider"></span></label>
+              </div>
+              <div class="settings-row">
                 <label class="settings-row-label" for="setLiquidGlass" data-i18n="液态玻璃按钮">液态玻璃按钮</label>
                 <label class="switch"><input type="checkbox" id="setLiquidGlass" checked><span class="switch-slider"></span></label>
               </div>
@@ -615,7 +623,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.10</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.11</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">

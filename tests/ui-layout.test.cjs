@@ -7,9 +7,14 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'studio.css'), 'utf8');
 
 assert.match(html, /href="studio\.css"/);
+const motion = fs.readFileSync(path.join(root, 'motion.css'), 'utf8');
+assert.match(html, /href="motion\.css"/);
+assert.match(motion, /prefers-reduced-motion:\s*reduce/);
+assert.match(motion, /#playQueuePanel\.hidden\s*\{[^}]*transition-duration/);
+assert.match(motion, /\.play-queue-item\s*\{[^}]*content-visibility:\s*auto/);
 for (const id of ['hero', 'homeQuery', 'homeSearch', 'homeQueue', 'dailyList', 'homePlatformTabs', 'searchInput', 'libraryPlatformBar', 'taskTabs',
   'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
-  'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'playQualitySelect']) {
+  'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'setUiAnimations', 'playQualitySelect']) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.equal((html.match(new RegExp(`\\bid="${escaped}"`, 'g')) || []).length, 1, `${id} must exist once`);
 }
