@@ -432,6 +432,11 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 
 /* Size columns against each list, including the narrower recommendations pane. */
 .main .song-list:has(.track) { container-type:inline-size; gap:0; }
+.windowed { overflow-anchor:none; }
+.windowed > .row-spacer { flex:none; pointer-events:none; }
+.main .song-list.windowed > .song-row.track { height:56px; box-sizing:border-box; }
+.play-queue-list.windowed { gap:0; }
+.play-queue-list.windowed > .play-queue-item { height:54px; box-sizing:border-box; margin-bottom:4px; }
 .main .song-list .track {
   display:grid; grid-template-columns:28px 42px minmax(0,1fr) 32px minmax(0,30%) 36px 48px;
   padding:7px 10px; align-items:center; gap:12px; color:var(--muted); font-size:13px;

@@ -29,3 +29,18 @@ for (const track of ['like','download']) {
 }
 assert.deepEqual(calls,[['like',1],['download',1]]);
 assert.equal(ctx.state.player.current.id,2);
+
+vm.runInContext(source.slice(source.indexOf('function visibleRange('),source.indexOf('function mountList(')),ctx);
+for (const count of [201,1719,10000]) {
+  for (const height of [320,760,1440]) {
+    for (const step of [56,58]) {
+      for (const offset of [-250,0,step*78+5,step*count/2,step*count-height,step*count]) {
+        const [lo,hi]=ctx.visibleRange(count,offset,height,step);
+        assert.ok(lo>=0 && hi<=count && hi>lo);
+        assert.ok(hi-lo<=Math.ceil(height/step)+24);
+        assert.ok(lo*step<=Math.max(0,offset));
+        assert.ok(hi*step>=Math.min(count*step,offset+height));
+      }
+    }
+  }
+}

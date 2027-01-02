@@ -855,9 +855,9 @@ pub async fn playlist_detail(client: &Client, playlist_id: i64, cookie: &str) ->
     }
     let pl = &data["playlist"];
     let ids: Vec<i64> = pl["trackIds"].as_array().map(|a| a.iter().filter_map(|x| x["id"].as_i64()).collect()).unwrap_or_default();
-    let tracks = pl["tracks"].as_array().cloned().unwrap_or_default();
+    let tracks = pl["tracks"].as_array().map(Vec::as_slice).unwrap_or_default();
     let mut map: std::collections::HashMap<i64, Value> = std::collections::HashMap::new();
-    for s in &tracks {
+    for s in tracks {
         if let Some(id) = s["id"].as_i64() {
             map.insert(id, normalize_song(s));
         }
@@ -865,30 +865,27 @@ pub async fn playlist_detail(client: &Client, playlist_id: i64, cookie: &str) ->
     let songs: Vec<Value> = if ids.is_empty() {
         tracks.iter().map(normalize_song).collect()
     } else {
-        let mut slots: Vec<Option<Value>> = ids.iter().map(|id| map.remove(id)).collect();
-        let missing: Vec<i64> = ids.iter().zip(slots.iter()).filter(|(_, s)| s.is_none()).map(|(id, _)| *id).collect();
-        if !missing.is_empty() {
-            match fetch_song_details(client, &missing, cookie).await {
-                Ok(extra) => {
-                    let mut extra_map: std::collections::HashMap<i64, Value> = extra.into_iter()
-                        .filter_map(|s| s["id"].as_i64().map(|id| (id, s)))
-                        .collect();
-                    for (id, slot) in ids.iter().zip(slots.iter_mut()) {
-                        if slot.is_none() {
-                            *slot = Some(extra_map.remove(id).unwrap_or_else(|| placeholder_song(*id)));
-                        }
-                    }
-                }
-                Err(_) => {
-                    for (id, slot) in ids.iter().zip(slots.iter_mut()) {
-                        if slot.is_none() { *slot = Some(placeholder_song(*id)); }
-                    }
+        use futures_util::{stream::FuturesUnordered, StreamExt};
+        let missing: Vec<i64> = ids.iter().copied().filter(|id| !map.contains_key(id)).collect();
+        // Keep a small request window. One failed batch must not discard successful ones.
+        let mut chunks = missing.chunks(100);
+        let mut replies = FuturesUnordered::new();
+        for chunk in chunks.by_ref().take(4) {
+            replies.push(fetch_song_details(client, chunk, cookie));
+        }
+        while let Some(reply) = replies.next().await {
+            if let Some(chunk) = chunks.next() {
+                replies.push(fetch_song_details(client, chunk, cookie));
+            }
+            if let Ok(extra) = reply {
+                for song in extra {
+                    if let Some(id) = song["id"].as_i64() { map.insert(id, song); }
                 }
             }
         }
-        slots.into_iter().zip(ids.iter()).map(|(s, id)| s.unwrap_or_else(|| placeholder_song(*id))).collect()
+        ordered_playlist(&ids, &map)
     };
-    Ok(json!({
+    let mut detail = json!({
         "kind": "playlist",
         "id": playlist_id,
         "name": pl["name"].as_str().unwrap_or("歌单"),
@@ -897,14 +894,28 @@ pub async fn playlist_detail(client: &Client, playlist_id: i64, cookie: &str) ->
         "pic": pl["coverImgUrl"].as_str().filter(|s| !s.is_empty()).or(pl["coverImgUrl"].as_str()).unwrap_or(""),
         "description": pl["description"].as_str().unwrap_or(""),
         "song_count": songs.len(),
-        "songs": songs,
         "source": "ne",
-    }))
+    });
+    detail["songs"] = Value::Array(songs);
+    Ok(detail)
+}
+
+fn ordered_playlist(ids: &[i64], songs: &std::collections::HashMap<i64, Value>) -> Vec<Value> {
+    ids.iter().map(|id| songs.get(id).cloned().unwrap_or_else(|| placeholder_song(*id))).collect()
+}
+
+#[test]
+fn playlist_preserves_order_duplicates_and_missing_slots() {
+    let songs = std::collections::HashMap::from([(2, json!({"id":2,"name":"B"})), (1, json!({"id":1}))]);
+    let rows = ordered_playlist(&[1, 3, 2, 2], &songs);
+    assert_eq!(rows.iter().map(|s| s["id"].as_i64().unwrap()).collect::<Vec<_>>(), [1,3,2,2]);
+    assert_eq!(rows[2], rows[3]);
+    assert_eq!(rows[3]["name"], "B");
 }
 
 pub async fn playlist_tracks(client: &Client, playlist_id: i64, cookie: &str) -> Result<Vec<Value>, String> {
-    let detail = playlist_detail(client, playlist_id, cookie).await?;
-    Ok(detail["songs"].as_array().cloned().unwrap_or_default())
+    let mut detail = playlist_detail(client, playlist_id, cookie).await?;
+    Ok(match detail["songs"].take() { Value::Array(rows) => rows, _ => vec![] })
 }
 
 pub async fn daily_songs(client: &Client, cookie: &str) -> Result<Vec<Value>, String> {

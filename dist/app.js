@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.11');
+  const display = formatAppVersion(v || '1.1.12');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -1016,6 +1016,7 @@ function returnFromDetail() {
 
 function renderSkeleton(el, kind = 'song', count = 6) {
   if (!el) return;
+  el.stopWindow?.();
   const n = Math.max(1, count);
   // Only lists that are scrollable by design should keep their own scroll container;
   // the home/search results must let the whole main view scroll instead.
@@ -1029,15 +1030,69 @@ function renderSkeleton(el, kind = 'song', count = 6) {
     el.innerHTML = Array.from({ length: n }, () => `<div class="song-row skeleton-row"><div class="skeleton skeleton-cover"></div><div class="song-main"><div class="skeleton skeleton-line w55"></div><div class="skeleton skeleton-line w35 sm"></div></div><div class="skeleton skeleton-pill"></div></div>`).join('');
   }
 }
+// Keep global indices and the full scroll range, but only mount nearby rows.
+function visibleRange(count, offset, height, step) {
+  const size = Math.min(count, Math.ceil(height / step) + 24);
+  const start = Math.min(count-size, Math.max(0, Math.floor(offset/step)-12));
+  return [start, start+size];
+}
+function mountList(el, list, header, row, scroller, step) {
+  el.stopWindow?.();
+  if (list.length <= 200) {
+    el.innerHTML = header + list.map(row).join('');
+    setupLazyCovers(el);
+    return;
+  }
+  el.classList.add('windowed');
+  const spacer = '<div class="row-spacer" aria-hidden="true"></div>';
+  el.innerHTML = header + spacer + spacer;
+  const bottom = el.lastElementChild, top = bottom.previousElementSibling;
+  bottom.style.height = `${step*list.length}px`;
+  let first=0, end=0, frame=0;
+  function paint() {
+    frame=0;
+    if (top.parentNode !== el) { stop(); return; }
+    const offset = scroller.getBoundingClientRect().top - top.getBoundingClientRect().top;
+    const [lo,hi] = visibleRange(list.length,offset,scroller.clientHeight,step);
+    if (lo===first && hi===end) return;
+    // Retain overlapping nodes so covers, focus and hover survive normal scrolling.
+    while (first<end && first<lo) { top.nextElementSibling.remove(); first++; }
+    while (end>first && end>hi) { bottom.previousElementSibling.remove(); end--; }
+    if (first===end) first=end=lo;
+    const html = (a,b) => list.slice(a,b).map((s,i)=>row(s,a+i)).join('');
+    if (lo<first) top.insertAdjacentHTML('afterend',html(lo,first));
+    if (hi>end) bottom.insertAdjacentHTML('beforebegin',html(end,hi));
+    first=lo; end=hi;
+    top.style.height=`${lo*step}px`;
+    bottom.style.height=`${(list.length-hi)*step}px`;
+    setupLazyCovers(el);
+  }
+  const schedule = () => { if (!frame) frame=requestAnimationFrame(paint); };
+  const resize = new ResizeObserver(schedule);
+  function stop() {
+    resize.disconnect();
+    scroller.removeEventListener('scroll',schedule);
+    cancelAnimationFrame(frame);
+    listCoverObservers.get(el)?.disconnect();
+    el.classList.remove('windowed');
+    delete el.stopWindow;
+  }
+  el.stopWindow=stop;
+  scroller.addEventListener('scroll',schedule,{passive:true});
+  resize.observe(scroller);
+  resize.observe(el);
+  paint();
+}
 function renderSongs(el, songs, emptyText) {
+  el.stopWindow?.();
   state.lists[el.id] = songs || [];
   const keepScroll = el.dataset.scroll === '1' || el.classList.contains('scroll-list');
   if (keepScroll) el.dataset.scroll = '1';
   const cls = 'song-list' + (keepScroll ? ' scroll-list' : '');
   if (!songs || !songs.length) { el.className = cls + ' empty-state'; el.innerHTML = emptyText; setupLazyCovers(el); return; }
   el.className = cls;
-  el.innerHTML = `<div class="track track-head"><span>#</span><span>${tr('歌曲')}</span><span class="track-album">${tr('专辑')}</span><span>${tr('收藏')}</span><span class="track-time">${tr('时长')}</span></div>` + songs.map((s, i) => songRow(s, i, el.id)).join('');
-  setupLazyCovers(el);
+  const header = `<div class="track track-head"><span>#</span><span>${tr('歌曲')}</span><span class="track-album">${tr('专辑')}</span><span>${tr('收藏')}</span><span class="track-time">${tr('时长')}</span></div>`;
+  mountList(el,songs,header,(s,i)=>songRow(s,i,el.id),keepScroll ? el : document.querySelector('.main'),56);
 }
 
 // ==================== Session ====================
@@ -1718,11 +1773,13 @@ function resetSearchResults() {
 }
 function renderSearchCardSkeleton(el, n = 6) {
   if (!el) return;
+  el.stopWindow?.();
   el.classList.remove('hidden');
   el.className = 'result-grid skeleton-grid';
   el.innerHTML = Array.from({ length: Math.max(1, n) }, () => `<div class="result-card skeleton-card"><div class="skeleton result-cover"></div><div class="result-info"><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line w45 sm"></div></div></div>`).join('');
 }
 function renderSearchCards(el, kind, items) {
+  el.stopWindow?.();
   const isAlbum = kind === 'album';
   if (!items || !items.length) {
     el.className = 'result-grid empty-state';
@@ -1930,6 +1987,7 @@ function renderSearchDetail() {
   const btn = $('searchDetailBatchBtn');
   if (btn) { btn.disabled = !!d.loading || !d.songs || !d.songs.length; }
   if (d.error) {
+    listEl.stopWindow?.();
     state.lists['searchDetailList'] = [];
     listEl.className = 'song-list empty-state';
     listEl.textContent = d.error;
@@ -5563,25 +5621,27 @@ function renderPlayQueue() {
   const box = $('playQueueList');
   // Changing tracks used to replace the whole list several times per click.
   if (list.length && box.queueRef === list && box.queueLang === state.language &&
-      box.childElementCount === list.length) {
-    const next = box.children[state.player.index];
-    if (next && !next.classList.contains('active')) {
-      box.querySelector('.active')?.classList.remove('active');
-      next.classList.add('active');
+      box.queueLength === list.length) {
+    const next = box.querySelector(`[data-queue-index="${state.player.index}"]`);
+    const previous = box.querySelector('.active');
+    if (previous !== next) {
+      previous?.classList.remove('active');
+      next?.classList.add('active');
     }
     return;
   }
+  box.stopWindow?.();
+  box.queueLength = list.length;
   box.queueRef = list;
   box.queueLang = state.language;
   $('playQueueCount').textContent = list.length;
   $('playQueueSub').textContent = tr('{n} 首', { n: list.length });
   if (!list.length) { box.innerHTML = `<div class="play-queue-empty">${tr('播放列表为空')}</div>`; setupLazyCovers(box); return; }
-  box.innerHTML = list.map((s, i) => `<button class="play-queue-item ${i === state.player.index ? 'active' : ''}" onclick="playQueueIndex(${i})">
+  mountList(box,list,'',(s, i) => `<button data-queue-index="${i}" class="play-queue-item ${i === state.player.index ? 'active' : ''}" onclick="playQueueIndex(${i})">
     ${s.pic ? `<img class="lazy-cover" alt="" data-cover-src="${esc(s.pic)}" decoding="async">` : '<div class="play-queue-cover"></div>'}
     <div class="play-queue-main"><div class="play-queue-name"><span class="play-queue-name-text">${esc(s.name || tr('未知歌曲'))}</span>${s.vip ? '<span class="vip-badge">VIP</span>' : ''}</div><div class="play-queue-artist">${esc(s.artist || '')}</div></div>
     <div class="play-queue-dur">${s.duration ? fmtDuration(Number(s.duration)) : ''}</div>
-  </button>`).join('');
-  setupLazyCovers(box);
+  </button>`,box,58);
 }
 async function playQueueIndex(i) {
   if (!state.player.queue[i]) return;
