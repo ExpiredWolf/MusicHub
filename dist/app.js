@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.17');
+  const display = formatAppVersion(v || '1.1.18');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -634,6 +634,17 @@ const COVER_RETRY_DELAYS = [700, 1500, 3000, 5000, 8000, 12000];
 const COVER_DATA_CACHE_MAX = 16;
 const listCoverObservers = new WeakMap();
 const listCoverState = new WeakMap();
+// Natural aspect ratios remembered from loaded covers. NetEase's resize
+// parameter crops to the requested box, so resize URLs must match the ratio.
+const coverAspectCache = new Map();
+function rememberCoverAspect(url, img) {
+  if (!url || !img || !img.naturalWidth || !img.naturalHeight) return;
+  cacheSet(coverAspectCache, String(url), img.naturalWidth / img.naturalHeight, 500);
+}
+function coverAspectFor(url) {
+  const ar = url ? coverAspectCache.get(String(url)) : 0;
+  return ar > 0 ? ar : 0;
+}
 
 async function fetchCoverData(url) {
   if (!url) return '';
@@ -681,6 +692,7 @@ function setMiniCover(pic) {
       if (!isCurrent()) return;
       img.onload = null; img.onerror = null;
       wrap.classList.add('has-cover');
+      rememberCoverAspect(pic, img);
     };
     img.onerror = () => {
       if (!isCurrent()) return;
@@ -896,6 +908,8 @@ function beginCoverLoad(img, container) {
     const io = listCoverObservers.get(container);
     if (io) io.unobserve(img);
     img.classList.add('cover-loaded');
+    img.closest('.cover-slot')?.classList.add('has-cover');
+    rememberCoverAspect(url, img);
   };
   const fail = () => {
     if (st.gen !== gen) return;
@@ -903,6 +917,7 @@ function beginCoverLoad(img, container) {
     st.loading = false;
     img.removeAttribute('src');
     img.classList.remove('cover-loaded');
+    img.closest('.cover-slot')?.classList.remove('has-cover');
     if (!st.visible || !img.isConnected) return;
     st.attempt = attempt + 1;
     if (st.attempt > COVER_RETRY_DELAYS.length) return;
@@ -955,7 +970,9 @@ function likeLabel(liked) { return liked ? tr('取消收藏') : tr('添加到收
 function songRow(s, idx, listId) {
   const isQq = s.source === 'qq';
   if (isQq) state.qqSongs.set(s.mid, s); else cacheSong(s);
-  const pic = s.pic ? `<img class="song-cover lazy-cover" alt="" data-cover-src="${esc(s.pic)}" decoding="async">` : `<div class="song-cover"></div>`;
+  const pic = s.pic
+    ? `<span class="cover-slot song-cover-slot"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(s.pic)}" decoding="async"></span>`
+    : `<span class="cover-slot song-cover-slot"></span>`;
   const liked = isFavoriteSong(s);
   return `<div class="song-row track" data-row="${idx}" onclick="playFrom('${listId}',${idx},event)">
     <button class="track-index" data-track="play" title="${tr('播放')}"><span>${String(idx+1).padStart(2,'0')}</span></button>
@@ -1628,7 +1645,7 @@ function renderLibraryData(data) {
   const cat = LIBRARY_CATS.includes(state.libraryCat) ? state.libraryCat : 'liked';
   const list = cat === 'collected' ? groups.collected : groups.created;
   const playlistCardHtml = (p) => `<button class="playlist-card" onclick="loadPlaylist(${p.id})">
-      ${p.cover ? `<img class="lazy-cover" alt="" data-cover-src="${esc(p.cover)}" decoding="async">` : '<div class="song-cover"></div>'}
+      ${p.cover ? `<span class="cover-slot playlist-cover-slot"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(p.cover)}" decoding="async"></span>` : '<span class="cover-slot playlist-cover-slot"></span>'}
       <div style="min-width:0"><div class="playlist-name">${esc(p.name)}</div><div class="playlist-sub">${esc(tr('{creator} · {count} 首', { creator: p.creator || '', count: p.count }))}${p.subscribed ? tr(' · 收藏') : ''}</div></div>
     </button>`;
   if (cat !== 'liked') {
@@ -1937,8 +1954,8 @@ function renderSearchCards(el, kind, items) {
   el.innerHTML = items.map((it, i) => {
     const pic = it.pic || '';
     const cover = pic
-      ? `<img class="result-cover lazy-cover" alt="" data-cover-src="${esc(pic)}" decoding="async">`
-      : `<div class="result-cover result-cover-fallback" aria-hidden="true">${isAlbum ? '♪' : '♫'}</div>`;
+      ? `<span class="cover-slot result-cover-slot"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(pic)}" decoding="async"></span>`
+      : `<span class="cover-slot result-cover-slot result-cover-fallback" aria-hidden="true">${isAlbum ? '♪' : '♫'}</span>`;
     const meta = isAlbum
       ? [it.artist, it.song_count ? tr('{n} 首', { n: it.song_count }) : '', it.year ? String(it.year) : ''].filter(Boolean).join(' · ')
       : [it.alias, it.song_count ? tr('{n} 首歌曲', { n: it.song_count }) : '', it.album_count ? tr('{n} 张专辑', { n: it.album_count }) : ''].filter(Boolean).join(' · ');
@@ -2107,10 +2124,20 @@ function renderSearchDetail() {
   const isAlbum = d.kind === 'album';
   const isPlaylist = d.kind === 'playlist';
   $('searchDetailTitle').textContent = it.name || (isAlbum ? tr('专辑') : isPlaylist ? tr('歌单') : tr('艺术家'));
-  const cover = $('searchDetailCover');
-  if (cover) {
-    if (it.pic) { cover.src = it.pic; cover.style.display = ''; }
-    else { cover.removeAttribute('src'); cover.style.display = 'none'; }
+  const cover = $('searchDetailCover'), coverSlot = $('searchDetailCoverSlot');
+  if (cover && coverSlot) {
+    cover.onload = null; cover.onerror = null;
+    coverSlot.classList.remove('has-cover');
+    if (it.pic) {
+      coverSlot.style.display = '';
+      cover.onload = () => { coverSlot.classList.add('has-cover'); rememberCoverAspect(it.pic, cover); };
+      cover.onerror = () => coverSlot.classList.remove('has-cover');
+      cover.src = it.pic;
+      if (cover.complete && cover.naturalWidth > 0) { coverSlot.classList.add('has-cover'); rememberCoverAspect(it.pic, cover); }
+    } else {
+      cover.removeAttribute('src');
+      coverSlot.style.display = 'none';
+    }
   }
   const metaBits = [];
   if (isPlaylist) {
@@ -4144,6 +4171,7 @@ function applyThemeSetting() {
   document.documentElement.classList.toggle('liquid-glass', state.settings?.liquid_glass !== false);
   document.documentElement.classList.toggle('motion-off', state.settings?.ui_animations === false);
   document.documentElement.classList.toggle('hide-translation', state.settings?.show_lyric_translation === false);
+  document.documentElement.classList.toggle('square-covers', state.settings?.rounded_covers === false);
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themePref = (state.settings && state.settings.theme) || 'system';
   document.documentElement.style.colorScheme = theme;
@@ -4384,6 +4412,7 @@ function renderSettings() {
   set('setShowLyricTranslation', s.show_lyric_translation !== false);
   set('setAutoNumber', s.auto_number === true);
   set('setProgressiveCover', s.progressive_cover !== false);
+  set('setRoundedCovers', s.rounded_covers !== false);
   set('setDeleteFileWithRecord', s.delete_file_on_record_remove !== false);
   set('setConvertFormat', ['mp3', 'flac', 'm4a', 'ogg', 'wav'].includes(s.convert_format) ? s.convert_format : 'mp3');
   set('setConvertSampleRate', ['source', '32000', '44100', '48000', '96000', '192000'].includes(s.convert_sample_rate) ? s.convert_sample_rate : 'source');
@@ -4522,6 +4551,7 @@ function collectSettingsFromDom() {
     qq_naming: ($('setQqNaming') ? $('setQqNaming').value.trim() : '') || cur.qq_naming || NAMING_DEFAULT,
     language: normalizeLangPref($('setLanguage') ? $('setLanguage').value : (cur.language || 'auto')),
     progressive_cover: chk('setProgressiveCover', cur.progressive_cover !== false),
+    rounded_covers: chk('setRoundedCovers', cur.rounded_covers !== false),
     liquid_glass: chk('setLiquidGlass', cur.liquid_glass !== false),
     ui_animations: chk('setUiAnimations', cur.ui_animations !== false),
     show_lyric_translation: chk('setShowLyricTranslation', cur.show_lyric_translation !== false),
@@ -4594,17 +4624,24 @@ const QQ_QUALITIES = [
 const DEFAULT_THEME = '210, 210, 214';
 // Derive a higher-resolution cover URL for large displays.  QQ Music's
 // photo_new service supports fixed buckets (300/500/800/1200; R1000 is 404);
-// NetEase's image CDN accepts a `param={w}y{h}` resize query.
-function hiresCoverUrl(url, size = 1200) {
+// NetEase's image CDN accepts a `param={w}y{h}` resize query, but it crops
+// non-square artwork to the requested box. Match the natural aspect ratio so
+// irregular covers keep their full shape, and leave unknown shapes untouched.
+function hiresCoverUrl(url, size = 1200, aspect = 0) {
   const raw = String(url || '').trim();
   if (!raw) return '';
   if (/^(data:|blob:)/i.test(raw)) return raw;
   const qq = raw.replace(/(\/T\d{3})(?:R\d+x\d+)?(M000[^/?#]+\.(?:jpe?g|png|webp))/i, `$1R${size}x${size}$2`);
   if (qq !== raw) return qq;
   if (/music\.126\.net/i.test(raw)) {
+    const ar = Number(aspect) > 0 ? Number(aspect) : coverAspectFor(raw);
+    if (!(ar > 0)) return raw;
+    let w = size, h = size;
+    if (ar >= 1) h = Math.max(1, Math.round(size / ar));
+    else w = Math.max(1, Math.round(size * ar));
     try {
       const u = new URL(raw);
-      u.searchParams.set('param', `${size}y${size}`);
+      u.searchParams.set('param', `${w}y${h}`);
       return u.toString();
     } catch (_) {}
   }
@@ -4963,6 +5000,7 @@ async function applyCoverTheme(s) {
     showCover();
     if (img && img.naturalWidth && img.naturalHeight) {
       playCoverNatural = { w: img.naturalWidth, h: img.naturalHeight };
+      rememberCoverAspect(pic, img);
       fitPlayCoverFrame(playCoverNatural.w, playCoverNatural.h);
     }
     const bgSrc = dataUrl || (img && (img.currentSrc || img.src)) || '';
@@ -5027,7 +5065,8 @@ async function applyCoverTheme(s) {
     }
     if (lowOk) applyMeta(coverImg, '');
     // 2) High-resolution cover loads in the background and fades in over it.
-    const hiPic = hiresCoverUrl(pic, 800) || pic;
+    const playAr = playCoverNatural.w && playCoverNatural.h ? playCoverNatural.w / playCoverNatural.h : 0;
+    const hiPic = hiresCoverUrl(pic, 800, playAr) || pic;
     let hiSrc = '';
     if (hiPic) {
       hiSrc = state.coverDataCache.get(hiPic) || '';
@@ -5315,6 +5354,7 @@ async function loadCoverFlowArt(item, idx) {
     if (!sourceImg || !sourceImg.naturalWidth || !sourceImg.naturalHeight) return;
     item.dataset.cfNatW = String(sourceImg.naturalWidth);
     item.dataset.cfNatH = String(sourceImg.naturalHeight);
+    rememberCoverAspect(pic, sourceImg);
     fitCoverFlowFrame(item, sourceImg.naturalWidth, sourceImg.naturalHeight);
   };
   const loadImg = (target, src) => new Promise((resolve) => {
@@ -5353,7 +5393,8 @@ async function loadCoverFlowArt(item, idx) {
     }
     extractColor(state.coverDataCache.get(pic) || '');
     // High-resolution cover fades in on top once it is available.
-    const hiPic = hiresCoverUrl(pic, 1200);
+    const cfAr = item.dataset.cfNatW && item.dataset.cfNatH ? Number(item.dataset.cfNatW) / Number(item.dataset.cfNatH) : 0;
+    const hiPic = hiresCoverUrl(pic, 1200, cfAr);
     let hiSrc = '';
     if (hiPic) {
       hiSrc = state.coverDataCache.get(hiPic) || await fetchCoverData(hiPic);
@@ -5989,7 +6030,7 @@ function renderPlayQueue() {
   $('playQueueSub').textContent = tr('{n} 首', { n: list.length });
   if (!list.length) { box.innerHTML = `<div class="play-queue-empty">${tr('播放列表为空')}</div>`; setupLazyCovers(box); return; }
   mountList(box,list,'',(s, i) => `<button data-queue-index="${i}" class="play-queue-item ${i === state.player.index ? 'active' : ''}" onclick="playQueueIndex(${i})">
-    ${s.pic ? `<img class="lazy-cover" alt="" data-cover-src="${esc(s.pic)}" decoding="async">` : '<div class="play-queue-cover"></div>'}
+    ${s.pic ? `<span class="cover-slot play-queue-cover-slot"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(s.pic)}" decoding="async"></span>` : '<span class="cover-slot play-queue-cover-slot"></span>'}
     <div class="play-queue-main"><div class="play-queue-name"><span class="play-queue-name-text">${esc(s.name || tr('未知歌曲'))}</span>${s.vip ? '<span class="vip-badge">VIP</span>' : ''}</div><div class="play-queue-artist">${esc(s.artist || '')}</div></div>
     <div class="play-queue-dur">${s.duration ? fmtDuration(Number(s.duration)) : ''}</div>
   </button>`,box,58);
@@ -7194,13 +7235,20 @@ window.addEventListener('DOMContentLoaded', async () => {
     await autoSaveSettings(true);
     recenterActiveLyric();
   });
-  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyricsFile', 'setConvertKeepLyricsEmbed', 'setConvertOverwriteOriginal', 'setRepairQualityNe', 'setRepairQualityQq', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
+  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setRoundedCovers', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyricsFile', 'setConvertKeepLyricsEmbed', 'setConvertOverwriteOriginal', 'setRepairQualityNe', 'setRepairQualityQq', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
       if (MIRROR_CONTROL_MAP[id]) { handleMirrorControlChange(id); return; }
       if (id === 'setProgressiveCover') {
         autoSaveSettings(true).then(() => refreshCoverLoadingForSetting());
+        return;
+      }
+      if (id === 'setRoundedCovers') {
+        state.settings = state.settings || {};
+        state.settings.rounded_covers = el.checked;
+        applyThemeSetting();
+        autoSaveSettings(true);
         return;
       }
       autoSaveSettings(true);

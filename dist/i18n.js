@@ -2,7 +2,7 @@
 // Keys are the Simplified Chinese source strings; English is a redesigned UI copy.
 (function () {
   const EN = {
-    '动画':'Animations', '液态玻璃':'Liquid glass', '歌曲译文显示':'Song translation display', '高质量封面':'High-quality cover',
+    '动画':'Animations', '液态玻璃':'Liquid glass', '歌曲译文显示':'Song translation display', '高质量封面':'High-quality cover', '圆角封面':'Rounded covers',
     'MV下载':'MV downloads', '输出目录':'Output folder', '保留歌词文件':'Keep lyric file', '保留内嵌歌词':'Keep embedded lyrics',
     'QQ音乐':'QQ Music', '全新下载音质 · 网易云':'New download quality · NetEase', '全新下载音质 · QQ音乐':'New download quality · QQ Music',
     '选择输出目录':'Choose output folder',
@@ -664,7 +664,7 @@
 
 
   const ZH_HANT = {
-    '动画':'動畫', '液态玻璃':'液態玻璃', '歌曲译文显示':'歌曲譯文顯示', '高质量封面':'高品質封面',
+    '动画':'動畫', '液态玻璃':'液態玻璃', '歌曲译文显示':'歌曲譯文顯示', '高质量封面':'高品質封面', '圆角封面':'圓角封面',
     'MV下载':'MV下載', '输出目录':'輸出目錄', '保留歌词文件':'保留歌詞檔案', '保留内嵌歌词':'保留內嵌歌詞',
     'QQ音乐':'QQ音樂', '全新下载音质 · 网易云':'全新下載音質 · 網易雲', '全新下载音质 · QQ音乐':'全新下載音質 · QQ音樂',
     '选择输出目录':'選擇輸出目錄',

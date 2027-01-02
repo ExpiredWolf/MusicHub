@@ -172,9 +172,9 @@ html[data-theme="light"] .brand-mark morph-icon { color: #fff; }
 .result-card:hover, html[data-theme="light"] .result-card:hover {
   background: var(--studio-raised); border-color: var(--border); transform: none;
 }
-.song-cover { border-radius: 8px; }
+.cover-slot.song-cover-slot { --cover-radius: 8px; }
 .song-title { font-weight: 650; }
-.playlist-card img { border-radius: 8px; }
+.cover-slot.playlist-cover-slot { --cover-radius: 8px; }
 .search-panel { padding: 14px; }
 .search-row .input-lg { min-height: 46px; }
 .settings-group, html[data-theme="light"] .settings-group {
@@ -483,7 +483,7 @@ html[data-theme="light"] { --settings-field-border: rgba(0,0,0,.22); }
 .mv-badge:is(:hover,:focus-visible) { box-shadow:0 0 0 2px currentColor; }
 html.hide-translation .play-lyric-trans { display:none; }
 #translationHint { font-size:12px; margin-top:4px; }
-.track .song-cover { width:42px; height:42px; border-radius:5px; }
+.track .cover-slot.song-cover-slot { --cover-slot:42px; --cover-radius:5px; }
 .track-name,.track-artists,.track-album,#playTitle .meta-link,#playAlbum .meta-link {
   display:block; min-width:0; max-width:100%; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
@@ -509,13 +509,13 @@ html[data-theme="light"] .track-quality { color:#925300; }
 @container(max-width:680px) {
   .main .song-list .track { grid-template-columns:24px 38px minmax(0,1fr) 28px 30px 42px; gap:6px; padding-inline:4px; }
   .track .track-album { display:none; }
-  .track .song-cover { width:38px; height:38px; }
+  .track .cover-slot.song-cover-slot { --cover-slot:38px; }
 }
 @container(max-width:440px) {
   .main .song-list .track { grid-template-columns:34px minmax(0,1fr) 26px 28px; gap:5px; }
   .track .track-time,.track .track-index,.track-head > :first-child { display:none; }
   .track-head > :nth-child(2) { grid-column:1/4; }
-  .track .song-cover { width:34px; height:34px; }
+  .track .cover-slot.song-cover-slot { --cover-slot:34px; }
   .track-quality { max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 }
 #playerTitle { text-overflow:clip; }
@@ -654,3 +654,18 @@ html[data-theme="light"] :is(#coverFlow .cover-flow-top button, #coverFlow .cove
 @media (max-width: 440px) {
   .convert-quick-checks { grid-template-columns: 1fr; }
 }
+/* Settings > Appearance > Rounded covers (default on). Off = square corners
+   across every cover surface in the app. */
+html.square-covers .cover-slot { --cover-radius: 0px !important; border-radius: 0 !important; }
+html.square-covers .cover-slot > img { border-radius: 0 !important; }
+html.square-covers .player-cover-wrap,
+html.square-covers .player-cover-wrap.has-cover,
+html.square-covers .player-cover,
+html.square-covers .play-cover-wrap,
+html.square-covers .play-cover-frame,
+html.square-covers #playCoverFrame,
+html.square-covers .play-cover,
+html.square-covers .cf-art,
+html.square-covers .cf-img { border-radius: 0 !important; }
+html.square-covers .skeleton-cover,
+html.square-covers .result-cover { border-radius: 0 !important; }

@@ -1418,6 +1418,9 @@ struct Settings {
     /// Fade-in / progressive cover loading: show low-resolution cover first,
     /// then gradually load and fade in the high-resolution cover.
     progressive_cover: bool,
+    /// Rounded corners for cover artwork across the app. Defaults to on;
+    /// disabling it makes every cover display square-cornered.
+    rounded_covers: bool,
     /// One-time migration revision (2 = v1.0.44 quality defaults applied).
     quality_rev: u32,
     /// One-time migration revision for language (2 = v1.0.46 auto language).
@@ -1485,6 +1488,7 @@ impl Default for Settings {
             device_preset: "default".into(),
             theme: "system".into(),
             progressive_cover: true,
+            rounded_covers: true,
             quality_rev: 2,
             language_rev: 2,
             netease_dir: default_netease_dir(),
@@ -1641,6 +1645,7 @@ fn load_settings() -> Settings {
                 if !o.contains_key("device_preset") { o.insert("device_preset".into(), json!("default")); changed = true; }
                 if !o.contains_key("theme") { o.insert("theme".into(), json!("system")); changed = true; }
                 if !o.contains_key("progressive_cover") { o.insert("progressive_cover".into(), json!(true)); changed = true; }
+                if !o.contains_key("rounded_covers") { o.insert("rounded_covers".into(), json!(true)); changed = true; }
                 if !o.contains_key("delete_file_on_record_remove") { o.insert("delete_file_on_record_remove".into(), json!(true)); changed = true; }
                 if !o.contains_key("convert_format") { o.insert("convert_format".into(), json!("mp3")); changed = true; }
                 if !o.contains_key("convert_sample_rate") { o.insert("convert_sample_rate".into(), json!("source")); changed = true; }

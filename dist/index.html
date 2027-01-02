@@ -154,7 +154,7 @@
         <div class="search-detail-head">
           <button class="btn btn-ghost btn-sm btn-with-icon" onclick="returnFromDetail()"><morph-icon data-icon="chevron-left" data-size="14" data-stroke="2"></morph-icon><span data-i18n="返回">返回</span></button>
           <div class="search-detail-main">
-            <img id="searchDetailCover" class="search-detail-cover" alt="" decoding="async">
+            <span class="cover-slot search-detail-cover-slot" id="searchDetailCoverSlot"><img id="searchDetailCover" class="search-detail-cover" alt="" decoding="async"></span>
             <div class="search-detail-copy">
               <h2 id="searchDetailTitle"></h2>
               <p class="muted" id="searchDetailMeta"></p>
@@ -629,6 +629,10 @@
                 <label class="switch"><input type="checkbox" id="setProgressiveCover"><span class="switch-slider"></span></label>
               </div>
               <div class="settings-row">
+                <label class="settings-row-label" for="setRoundedCovers" data-i18n="圆角封面">圆角封面</label>
+                <label class="switch"><input type="checkbox" id="setRoundedCovers" checked><span class="switch-slider"></span></label>
+              </div>
+              <div class="settings-row">
                 <div>
                   <label class="settings-row-label" for="setUiAnimations" data-i18n="动画">动画</label>
                   <div class="muted" id="motionHint" data-i18n="动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。">动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。</div>
@@ -658,7 +662,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.17</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.18</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
