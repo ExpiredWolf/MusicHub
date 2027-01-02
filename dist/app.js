@@ -1,5 +1,11 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
+// Disable the WebView2 default context menu everywhere in the app and route
+// right-clicks on covers / favorite buttons to MusicHub's own actions.
+window.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  handleAppContextMenu(e);
+}, { capture: true });
 
 const state = {
   account: null,
@@ -38,7 +44,7 @@ const state = {
     mode: 'list', history: [],
     lyricLines: [], wordTimed: false, activeLyric: -1, actualQuality: '',
     lyricReqId: 0, coverReqId: 0, playReqId: 0, queueOpen: false,
-    lyricEls: [], lyricWordEls: [], lyricZoom: 1,
+    lyricEls: [], lyricWordEls: [], lyricZoom: 1, lyricSizeOpen: false,
     resumeTime: 0, resumeKey: '', resumeDuration: 0, loadedKey: '',
   },
   coverFlow: { open: false, index: 0, queue: [], size: 0, lyricVisible: false, lyricLine: -2, lyricLinesRef: null, lyricWords: [], lyricFitWidth: 0 },
@@ -170,8 +176,12 @@ async function toggleFullscreen() {
 async function toggleFullscreenFromPlay() { return toggleFullscreen(); }
 
 function fmtDuration(sec) {
-  if (!sec) return '';
-  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  // Zero is a valid time (0:00) and must never render as an empty string:
+  // player-bar current time used to vanish whenever playback sat at 0s.
+  const n = Number(sec);
+  if (!Number.isFinite(n) || n < 0) return '';
+  const total = Math.floor(n);
+  const m = Math.floor(total / 60), s = total % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 function fmtDate(ms) {
@@ -249,7 +259,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.18');
+  const display = formatAppVersion(v || '1.1.19');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -285,7 +295,7 @@ async function refreshSystemAccent() {
 window.addEventListener('focus', refreshSystemAccent);
 
 // ==================== Language / localization ====================
-const SETTINGS_NOTE_KEY = '两个平台默认分别保存到系统「音乐」文件夹下的「Music_Hub/Netease_Download」和「Music_Hub/QQ_Music_Download」，安装程序与应用启动时会自动创建；点击下载位置文本框可直接选择文件夹，右侧「打开」可查看目录。所有设置修改后会自动保存。下载整理采用兼容模式：标签按标准写入（MP3 使用 ID3v2.3，FLAC / Ogg Vorbis 使用 Vorbis Comments，M4A 使用 iTunes ilst），封面默认为正方形 JPEG 500×500 或以下（高质量专辑封面开启时以最高像素写入，仍为标准 JPEG），文本剔除非法字符；音频数据不会降级，仅在不兼容时通过 FFmpeg 转为同质量的兼容格式，并通过完整解码与标签校验后才会输出文件。';
+const SETTINGS_NOTE_KEY = '两个平台默认分别保存到系统「音乐」文件夹下的「Netease」「QQMusic」，MV 默认保存到「MV」，安装程序与应用启动时会自动创建；点击下载位置文本框可直接选择文件夹，右侧「打开」可查看目录。所有设置修改后会自动保存。下载整理采用兼容模式：标签按标准写入（MP3 使用 ID3v2.3，FLAC / Ogg Vorbis 使用 Vorbis Comments，M4A 使用 iTunes ilst），默认开启高质量封面并以最高像素获取后写入标准 JPEG（关闭时写作正方形 JPEG 500×500 或以下），文本剔除非法字符；音频数据不会降级，仅在不兼容时通过 FFmpeg 转为同质量的兼容格式，并通过完整解码与标签校验后才会输出文件。';
 function applyStaticI18n(root = document) {
   root.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
   root.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = tr(el.dataset.i18nHtml); });
@@ -388,6 +398,7 @@ function applyLanguage(lang, opts = {}) {
   const prevSrc = (pq && pq.dataset.source) || 'ne';
   fillPlayerQuality(prevSrc, prevQ);
   updatePlayOrderUI(false);
+  syncLyricToolsUI();
   updateFavoriteUI(false);
   updateNowPlayingSource(state.player.current);
   syncPlayerStaticTexts();
@@ -831,7 +842,7 @@ function restorePlaybackSession() {
   p.resumeKey = songPlaybackKey(s);
   // Reflect the restored track immediately in the mini player bar and player view.
   $('playerTitle').textContent = s.name || tr('未知歌曲');
-  $('playerArtist').textContent = `${s.artist || ''}${s.album ? ' · ' + s.album : ''}`;
+  $('playerArtist').innerHTML = playerMetaHtml(s) || esc(s.artist || '');
   updateNowPlayingSource(s);
   updateFavoriteUI(false);
   updatePlayIcons();
@@ -965,6 +976,17 @@ function cacheSong(s) { if (s && s.id) state.songs.set(s.id, s); }
 function artistLinks(s) {
   const artists = s.artists?.length ? s.artists : [{name:s.artist}];
   return artists.map((a,i) => a.name ? `<button class="meta-link" data-track="artist" data-index="${i}" title="${esc(a.name)}">${esc(a.name)}</button>` : '').filter(Boolean).join(' / ');
+}
+function playerMetaHtml(s) {
+  if (!s) return '';
+  const artists = s.artists?.length ? s.artists : [{ name: s.artist }];
+  const parts = [];
+  const links = artists.map((a, i) => a && a.name
+    ? `<button type="button" class="meta-link player-meta-link" data-track="artist" data-index="${i}" onclick="event.stopPropagation();visitTrack(state.player.current,'artist',${i})" title="${esc(a.name)}">${esc(a.name)}</button>`
+    : '').filter(Boolean);
+  if (links.length) parts.push(links.join(' / '));
+  if (s.album) parts.push(`<button type="button" class="meta-link player-meta-link" data-track="album" onclick="event.stopPropagation();visitTrack(state.player.current,'album')" title="${esc(s.album)}">${esc(s.album)}</button>`);
+  return parts.join('<span class="player-meta-sep"> · </span>');
 }
 function likeLabel(liked) { return liked ? tr('取消收藏') : tr('添加到收藏'); }
 function songRow(s, idx, listId) {
@@ -1645,7 +1667,7 @@ function renderLibraryData(data) {
   const cat = LIBRARY_CATS.includes(state.libraryCat) ? state.libraryCat : 'liked';
   const list = cat === 'collected' ? groups.collected : groups.created;
   const playlistCardHtml = (p) => `<button class="playlist-card" onclick="loadPlaylist(${p.id})">
-      ${p.cover ? `<span class="cover-slot playlist-cover-slot"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(p.cover)}" decoding="async"></span>` : '<span class="cover-slot playlist-cover-slot"></span>'}
+      ${p.cover ? `<span class="cover-slot playlist-cover-slot" data-cover-title="${esc(p.name || '')}" data-cover-artist="${esc(p.creator || '')}"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(p.cover)}" decoding="async"></span>` : '<span class="cover-slot playlist-cover-slot"></span>'}
       <div style="min-width:0"><div class="playlist-name">${esc(p.name)}</div><div class="playlist-sub">${esc(tr('{creator} · {count} 首', { creator: p.creator || '', count: p.count }))}${p.subscribed ? tr(' · 收藏') : ''}</div></div>
     </button>`;
   if (cat !== 'liked') {
@@ -1954,8 +1976,8 @@ function renderSearchCards(el, kind, items) {
   el.innerHTML = items.map((it, i) => {
     const pic = it.pic || '';
     const cover = pic
-      ? `<span class="cover-slot result-cover-slot"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(pic)}" decoding="async"></span>`
-      : `<span class="cover-slot result-cover-slot result-cover-fallback" aria-hidden="true">${isAlbum ? '♪' : '♫'}</span>`;
+      ? `<span class="cover-slot result-cover-slot" data-cover-title="${esc(it.name || '')}" data-cover-artist="${esc(it.artist || it.creator || '')}"><img class="cover-art lazy-cover" alt="" data-cover-src="${esc(pic)}" decoding="async"></span>`
+      : `<span class="cover-slot result-cover-slot result-cover-fallback" data-cover-title="${esc(it.name || '')}" data-cover-artist="${esc(it.artist || it.creator || '')}" aria-hidden="true">${isAlbum ? '♪' : '♫'}</span>`;
     const meta = isAlbum
       ? [it.artist, it.song_count ? tr('{n} 首', { n: it.song_count }) : '', it.year ? String(it.year) : ''].filter(Boolean).join(' · ')
       : [it.alias, it.song_count ? tr('{n} 首歌曲', { n: it.song_count }) : '', it.album_count ? tr('{n} 张专辑', { n: it.album_count }) : ''].filter(Boolean).join(' · ');
@@ -2863,8 +2885,76 @@ const CONVERT_FORMAT_VALUES = ['mp3', 'flac', 'm4a', 'ogg', 'wav'];
 const CONVERT_SR_VALUES = ['source', '32000', '44100', '48000', '96000', '192000'];
 const CONVERT_BR_VALUES = ['source', '128', '160', '192', '256', '320'];
 const CONVERT_CH_VALUES = ['original', 'stereo', 'mono'];
-const REPAIR_QUALITY_NE_VALUES = ['default', 'standard', 'exhigh', 'lossless', 'hires', 'jyeffect', 'sky', 'jymaster', 'dolby'];
-const REPAIR_QUALITY_QQ_VALUES = ['default', 'AI00', 'Q000', 'Q001', 'Q003', 'DT03', 'F000', 'O801', 'M800', 'M500'];
+// Platform quality tiers, highest first; the legacy "default" pseudo-option is removed.
+const NE_QUALITY_OPTIONS = [
+  ['jymaster', '超清母带 24bit 192kHz Flac'],
+  ['dolby', '杜比全景声 24bit 48kHz Mp4'],
+  ['sky', '沉浸环绕 24bit 96kHz Flac'],
+  ['jyeffect', '高清臻音 24bit 96kHz Flac'],
+  ['hires', '高解析 24bit 96kHz Flac'],
+  ['lossless', '无损 16bit 44.1kHz Flac'],
+  ['exhigh', '极高 16bit 44.1kHz Mp3'],
+  ['standard', '标准 16bit 44.1kHz Mp3'],
+];
+const QQ_QUALITY_OPTIONS = [
+  ['AI00', '臻品母带 24bit 192kHz Flac'],
+  ['Q003', '臻品全景声 7.1 24bit 48kHz Ogg'],
+  ['Q001', '臻品全景声 5.1 24bit 48kHz Flac'],
+  ['DT03', 'DTS:X 24bit 48kHz Mp4'],
+  ['Q000', '臻品音质 24bit 48kHz Flac'],
+  ['D004', '杜比全景声 24bit 48kHz Mp4'],
+  ['TL01', '腾讯自研 AICodec 24bit 48kHz Nac'],
+  ['F000', 'SQ 无损 16bit 44.1kHz Flac'],
+  ['O801', 'OGG 640 16bit 44.1kHz Ogg'],
+  ['O800', 'OGG 320 16bit 44.1kHz Ogg'],
+  ['O600', 'OGG 192 16bit 44.1kHz Ogg'],
+  ['O400', 'OGG 96 16bit 44.1kHz Ogg'],
+  ['M800', 'MP3 320 16bit 44.1kHz Mp3'],
+  ['M500', 'MP3 128 16bit 44.1kHz Mp3'],
+  ['C600', 'AAC 192 16bit 44.1kHz M4a'],
+  ['C400', 'AAC 96 16bit 44.1kHz M4a'],
+  ['C200', 'AAC 48 16bit 44.1kHz M4a'],
+];
+const DEFAULT_NE_QUALITY = NE_QUALITY_OPTIONS[0][0];
+const DEFAULT_QQ_QUALITY = QQ_QUALITY_OPTIONS[0][0];
+const DEFAULT_REPAIR_QUALITY = 'original';
+const DEFAULT_REPAIR_CHANNELS = 'original';
+const DEFAULT_CONVERT_SR = '44100';
+const DEFAULT_CONVERT_BR = '320';
+const DEFAULT_CONVERT_CH = 'stereo';
+const NE_QUALITY_VALUES = NE_QUALITY_OPTIONS.map(x => x[0]);
+const QQ_QUALITY_VALUES = QQ_QUALITY_OPTIONS.map(x => x[0]);
+const REPAIR_QUALITY_NE_VALUES = ['original', ...NE_QUALITY_VALUES];
+const REPAIR_QUALITY_QQ_VALUES = ['original', ...QQ_QUALITY_VALUES];
+const CHANNEL_OPTIONS = [['original', '原始声道数'], ['stereo', '双声道'], ['mono', '单声道']];
+const REPAIR_CHANNEL_OPTIONS = [['highest', '最高'], ['original', '原始'], ['stereo', '双声道'], ['mono', '单声道']];
+const DEVICE_PRESET_OPTIONS = [['original', '原始'], ['mp3', '普通 MP3'], ['pen', '点读笔'], ['bbk', '步步高词典笔']];
+
+function setSelectOptions(id, options, kind = 'i18n') {
+  const sel = $(id); if (!sel) return;
+  const cur = sel.value;
+  sel.replaceChildren(...options.map(([value, label]) => {
+    const o = document.createElement('option');
+    o.value = value;
+    if (kind === 'quality') o.dataset.i18nQuality = label;
+    else if (kind === 'mixed-quality' && value !== 'original') o.dataset.i18nQuality = label;
+    else o.dataset.i18n = label;
+    o.textContent = label;
+    return o;
+  }));
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+function normalizeSettingsOptionLists() {
+  setSelectOptions('setNeQuality', NE_QUALITY_OPTIONS, 'quality');
+  setSelectOptions('setQqQuality', QQ_QUALITY_OPTIONS, 'quality');
+  const repairNe = [['original', '原始'], ...NE_QUALITY_OPTIONS];
+  const repairQq = [['original', '原始'], ...QQ_QUALITY_OPTIONS];
+  ['setRepairQualityNe', 'cvRepairQualityNe'].forEach(id => setSelectOptions(id, repairNe, 'mixed-quality'));
+  ['setRepairQualityQq', 'cvRepairQualityQq'].forEach(id => setSelectOptions(id, repairQq, 'mixed-quality'));
+  ['setChannels', 'setConvertChannels', 'cvChannels'].forEach(id => setSelectOptions(id, CHANNEL_OPTIONS, 'i18n'));
+  ['setRepairChannels', 'cvRepairChannels'].forEach(id => setSelectOptions(id, REPAIR_CHANNEL_OPTIONS, 'i18n'));
+  setSelectOptions('setDevicePreset', DEVICE_PRESET_OPTIONS, 'i18n');
+}
 
 function convertBaseName(p) { return String(p || '').split(/[\\/]/).pop() || String(p || ''); }
 
@@ -2995,23 +3085,26 @@ const MIRROR_CONTROL_MAP = {
   setRepairMatchMode: { key: 'repair_match_mode', kind: 'val' }, cvRepairMatchMode: { key: 'repair_match_mode', kind: 'val' },
   setRepairQualityNe: { key: 'repair_quality_ne', kind: 'val' }, cvRepairQualityNe: { key: 'repair_quality_ne', kind: 'val' },
   setRepairQualityQq: { key: 'repair_quality_qq', kind: 'val' }, cvRepairQualityQq: { key: 'repair_quality_qq', kind: 'val' },
+  setRepairChannels: { key: 'repair_channels', kind: 'val' }, cvRepairChannels: { key: 'repair_channels', kind: 'val' },
 };
 function syncMetadataLyricsMirrors(s) {
   s = s || state.settings || {};
-  const neQ = REPAIR_QUALITY_NE_VALUES.includes(s.repair_quality_ne) ? s.repair_quality_ne : 'default';
-  const qqQ = REPAIR_QUALITY_QQ_VALUES.includes(s.repair_quality_qq) ? s.repair_quality_qq : 'default';
+  const neQ = REPAIR_QUALITY_NE_VALUES.includes(s.repair_quality_ne) ? s.repair_quality_ne : DEFAULT_REPAIR_QUALITY;
+  const qqQ = REPAIR_QUALITY_QQ_VALUES.includes(s.repair_quality_qq) ? s.repair_quality_qq : DEFAULT_REPAIR_QUALITY;
+  const rCh = ['highest', 'original', 'stereo', 'mono'].includes(s.repair_channels) ? s.repair_channels : DEFAULT_REPAIR_CHANNELS;
   const pairs = [
     ['metadata_write', s.metadata_write !== false, 'chk', ['setMetadataWrite']],
     ['write_cover', s.write_cover !== false, 'chk', ['setWriteCover']],
     ['repair_cover', s.repair_cover !== false, 'chk', ['setRepairCover', 'cvRepairCover']],
-    ['hq_cover', s.hq_cover === true, 'chk', ['setHqCover', 'setRepairHqCover', 'cvHqCover']],
+    ['hq_cover', s.hq_cover !== false, 'chk', ['setHqCover', 'setRepairHqCover', 'cvHqCover']],
     ['lyrics_sidecar', s.lyrics_sidecar !== false, 'chk', ['setLyricsSidecar', 'setRepairLyricsSidecar', 'cvLyricsSidecar']],
-    ['lyrics_embed', s.lyrics_embed === true, 'chk', ['setLyricsEmbed', 'setRepairLyricsEmbed', 'cvLyricsEmbed']],
-    ['lyrics_translation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'none', 'val', ['setLyricsTranslation', 'setRepairLyricsTranslation', 'cvLyricsTranslation']],
-    ['repair_overwrite_original', s.repair_overwrite_original === true, 'chk', ['setRepairOverwriteOriginal', 'cvOverwriteOriginal']],
+    ['lyrics_embed', s.lyrics_embed !== false, 'chk', ['setLyricsEmbed', 'setRepairLyricsEmbed', 'cvLyricsEmbed']],
+    ['lyrics_translation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'standard', 'val', ['setLyricsTranslation', 'setRepairLyricsTranslation', 'cvLyricsTranslation']],
+    ['repair_overwrite_original', s.repair_overwrite_original !== false, 'chk', ['setRepairOverwriteOriginal', 'cvOverwriteOriginal']],
     ['repair_match_mode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact', 'val', ['setRepairMatchMode', 'cvRepairMatchMode']],
     ['repair_quality_ne', neQ, 'val', ['setRepairQualityNe', 'cvRepairQualityNe']],
     ['repair_quality_qq', qqQ, 'val', ['setRepairQualityQq', 'cvRepairQualityQq']],
+    ['repair_channels', rCh, 'val', ['setRepairChannels', 'cvRepairChannels']],
   ];
   for (const [, v, kind, ids] of pairs) {
     for (const id of ids) {
@@ -3035,6 +3128,11 @@ function handleMirrorControlChange(sourceId) {
   if (info.key === 'hq_cover' && v === true) {
     s.write_cover = true;
     s.repair_cover = true;
+  }
+  // Choosing "原始" as the repair download quality never re-downloads audio;
+  // the repair channel option follows it to "原始" automatically.
+  if ((info.key === 'repair_quality_ne' || info.key === 'repair_quality_qq') && v === 'original') {
+    s.repair_channels = 'original';
   }
   syncMetadataLyricsMirrors(s);
   autoSaveSettings(true);
@@ -3154,16 +3252,17 @@ function syncConvertQuickSettings() {
   const set = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
   const has = (id, v) => { const el = $(id); return el && [...el.options].some(o => o.value === v); };
   set('cvFormat', CONVERT_FORMAT_VALUES.includes(s.convert_format) ? s.convert_format : 'mp3');
-  set('cvSampleRate', CONVERT_SR_VALUES.includes(s.convert_sample_rate) ? s.convert_sample_rate : 'source');
-  set('cvBitrate', CONVERT_BR_VALUES.includes(s.convert_bitrate) ? s.convert_bitrate : 'source');
-  set('cvChannels', CONVERT_CH_VALUES.includes(s.convert_channels) ? s.convert_channels : 'original');
+  set('cvSampleRate', CONVERT_SR_VALUES.includes(s.convert_sample_rate) ? s.convert_sample_rate : DEFAULT_CONVERT_SR);
+  set('cvBitrate', CONVERT_BR_VALUES.includes(s.convert_bitrate) ? s.convert_bitrate : DEFAULT_CONVERT_BR);
+  set('cvChannels', CONVERT_CH_VALUES.includes(s.convert_channels) ? s.convert_channels : DEFAULT_CONVERT_CH);
   set('cvKeepMetadata', s.convert_keep_metadata !== false);
   set('cvKeepCover', s.convert_keep_cover !== false);
   set('cvKeepLyricsFile', s.convert_keep_lyrics_file !== false);
   set('cvKeepLyricsEmbed', s.convert_keep_lyrics_embed !== false);
-  set('cvConvertOverwrite', s.convert_overwrite_original === true);
-  set('cvRepairQualityNe', has('cvRepairQualityNe', s.repair_quality_ne) ? s.repair_quality_ne : 'default');
-  set('cvRepairQualityQq', has('cvRepairQualityQq', s.repair_quality_qq) ? s.repair_quality_qq : 'default');
+  set('cvConvertOverwrite', s.convert_overwrite_original !== false);
+  set('cvRepairQualityNe', has('cvRepairQualityNe', s.repair_quality_ne) ? s.repair_quality_ne : DEFAULT_REPAIR_QUALITY);
+  set('cvRepairQualityQq', has('cvRepairQualityQq', s.repair_quality_qq) ? s.repair_quality_qq : DEFAULT_REPAIR_QUALITY);
+  set('cvRepairChannels', ['highest', 'original', 'stereo', 'mono'].includes(s.repair_channels) ? s.repair_channels : DEFAULT_REPAIR_CHANNELS);
   syncMetadataLyricsMirrors(s);
   syncOutputDirControls();
   updateConvertConstraints();
@@ -3175,14 +3274,14 @@ function readConvertOptionsFromControls() {
   const val = (id) => $(id) ? $(id).value : 'source';
   return {
     format: val('cvFormat') || 'mp3',
-    sampleRate: val('cvSampleRate') === 'source' ? null : val('cvSampleRate'),
-    bitrate: val('cvBitrate') === 'source' ? null : val('cvBitrate'),
-    channels: val('cvChannels') || 'original',
+    sampleRate: val('cvSampleRate') === 'source' ? null : (val('cvSampleRate') || DEFAULT_CONVERT_SR),
+    bitrate: val('cvBitrate') === 'source' ? null : (val('cvBitrate') || DEFAULT_CONVERT_BR),
+    channels: val('cvChannels') || DEFAULT_CONVERT_CH,
     keepMetadata: $('cvKeepMetadata') ? $('cvKeepMetadata').checked : true,
     keepCover: $('cvKeepCover') ? $('cvKeepCover').checked : true,
     keepLyricsFile: $('cvKeepLyricsFile') ? $('cvKeepLyricsFile').checked : true,
     keepLyricsEmbed: $('cvKeepLyricsEmbed') ? $('cvKeepLyricsEmbed').checked : true,
-    overwriteOriginal: $('cvConvertOverwrite') ? $('cvConvertOverwrite').checked : false,
+    overwriteOriginal: $('cvConvertOverwrite') ? $('cvConvertOverwrite').checked : true,
   };
 }
 
@@ -3417,25 +3516,26 @@ async function commitQuickSettings() {
   const val = (id, fb) => $(id) ? $(id).value : fb;
   const chk = (id, fb) => $(id) ? $(id).checked : fb;
   s.convert_format = CONVERT_FORMAT_VALUES.includes(val('cvFormat', 'mp3')) ? val('cvFormat', 'mp3') : 'mp3';
-  s.convert_sample_rate = CONVERT_SR_VALUES.includes(val('cvSampleRate', 'source')) ? val('cvSampleRate', 'source') : 'source';
-  s.convert_bitrate = CONVERT_BR_VALUES.includes(val('cvBitrate', 'source')) ? val('cvBitrate', 'source') : 'source';
-  s.convert_channels = CONVERT_CH_VALUES.includes(val('cvChannels', 'original')) ? val('cvChannels', 'original') : 'original';
+  s.convert_sample_rate = CONVERT_SR_VALUES.includes(val('cvSampleRate', DEFAULT_CONVERT_SR)) ? val('cvSampleRate', DEFAULT_CONVERT_SR) : DEFAULT_CONVERT_SR;
+  s.convert_bitrate = CONVERT_BR_VALUES.includes(val('cvBitrate', DEFAULT_CONVERT_BR)) ? val('cvBitrate', DEFAULT_CONVERT_BR) : DEFAULT_CONVERT_BR;
+  s.convert_channels = CONVERT_CH_VALUES.includes(val('cvChannels', DEFAULT_CONVERT_CH)) ? val('cvChannels', DEFAULT_CONVERT_CH) : DEFAULT_CONVERT_CH;
   s.convert_keep_metadata = chk('cvKeepMetadata', true);
   s.convert_keep_cover = chk('cvKeepCover', true);
   s.convert_keep_lyrics_file = chk('cvKeepLyricsFile', true);
   s.convert_keep_lyrics_embed = chk('cvKeepLyricsEmbed', true);
-  s.convert_overwrite_original = chk('cvConvertOverwrite', s.convert_overwrite_original === true);
+  s.convert_overwrite_original = chk('cvConvertOverwrite', s.convert_overwrite_original !== false);
   const quickDir = $('cvOutputDir') ? $('cvOutputDir').value.trim() : '';
   if (state.convert.mode === 'repair') s.repair_output_dir = quickDir;
   else s.convert_output_dir = quickDir;
-  s.repair_quality_ne = REPAIR_QUALITY_NE_VALUES.includes(val('cvRepairQualityNe', 'default')) ? val('cvRepairQualityNe', 'default') : 'default';
-  s.repair_quality_qq = REPAIR_QUALITY_QQ_VALUES.includes(val('cvRepairQualityQq', 'default')) ? val('cvRepairQualityQq', 'default') : 'default';
+  s.repair_quality_ne = REPAIR_QUALITY_NE_VALUES.includes(val('cvRepairQualityNe', DEFAULT_REPAIR_QUALITY)) ? val('cvRepairQualityNe', DEFAULT_REPAIR_QUALITY) : DEFAULT_REPAIR_QUALITY;
+  s.repair_quality_qq = REPAIR_QUALITY_QQ_VALUES.includes(val('cvRepairQualityQq', DEFAULT_REPAIR_QUALITY)) ? val('cvRepairQualityQq', DEFAULT_REPAIR_QUALITY) : DEFAULT_REPAIR_QUALITY;
+  s.repair_channels = ['highest', 'original', 'stereo', 'mono'].includes(val('cvRepairChannels', DEFAULT_REPAIR_CHANNELS)) ? val('cvRepairChannels', DEFAULT_REPAIR_CHANNELS) : DEFAULT_REPAIR_CHANNELS;
   s.repair_cover = chk('cvRepairCover', s.repair_cover !== false);
-  s.hq_cover = chk('cvHqCover', s.hq_cover === true);
+  s.hq_cover = chk('cvHqCover', s.hq_cover !== false);
   s.lyrics_sidecar = chk('cvLyricsSidecar', s.lyrics_sidecar !== false);
-  s.lyrics_embed = chk('cvLyricsEmbed', s.lyrics_embed === true);
-  s.lyrics_translation = ['classic', 'standard', 'none'].includes(val('cvLyricsTranslation', 'none')) ? val('cvLyricsTranslation', 'none') : 'none';
-  s.repair_overwrite_original = chk('cvOverwriteOriginal', s.repair_overwrite_original === true);
+  s.lyrics_embed = chk('cvLyricsEmbed', s.lyrics_embed !== false);
+  s.lyrics_translation = ['classic', 'standard', 'none'].includes(val('cvLyricsTranslation', 'standard')) ? val('cvLyricsTranslation', 'standard') : 'standard';
+  s.repair_overwrite_original = chk('cvOverwriteOriginal', s.repair_overwrite_original !== false);
   s.repair_match_mode = val('cvRepairMatchMode', 'exact') === 'fuzzy' ? 'fuzzy' : 'exact';
   // Mirror the quick controls into the main Settings page so both places share
   // one source of truth and collectSettingsFromDom saves the same values.
@@ -3451,6 +3551,7 @@ async function commitQuickSettings() {
   mirror('setConvertOverwriteOriginal', s.convert_overwrite_original);
   mirror('setRepairQualityNe', s.repair_quality_ne);
   mirror('setRepairQualityQq', s.repair_quality_qq);
+  mirror('setRepairChannels', s.repair_channels);
   mirror('setRepairOverwriteOriginal', s.repair_overwrite_original);
   mirror('setRepairMatchMode', s.repair_match_mode);
   syncMetadataLyricsMirrors(s);
@@ -4168,7 +4269,7 @@ function effectiveTheme() {
 }
 function applyThemeSetting() {
   const theme = effectiveTheme();
-  document.documentElement.classList.toggle('liquid-glass', state.settings?.liquid_glass !== false);
+  document.documentElement.classList.toggle('liquid-glass', state.settings?.liquid_glass === true);
   document.documentElement.classList.toggle('motion-off', state.settings?.ui_animations === false);
   document.documentElement.classList.toggle('hide-translation', state.settings?.show_lyric_translation === false);
   document.documentElement.classList.toggle('square-covers', state.settings?.rounded_covers === false);
@@ -4176,6 +4277,7 @@ function applyThemeSetting() {
   document.documentElement.dataset.themePref = (state.settings && state.settings.theme) || 'system';
   document.documentElement.style.colorScheme = theme;
   refreshSystemAccent();
+  syncLyricToolsUI();
 }
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const reduceMotion = () => motionPreference.matches || state.settings?.ui_animations === false;
@@ -4273,12 +4375,37 @@ function buildSettingsChapters() {
   aboutBody.append(aboutBlock);
   about.append(chapterTitle('关于'), aboutBody);
 
+  // 还原: restore every setting on this page to its default value.
+  const resetChapter = make('section', 'settings-chapter');
+  resetChapter.dataset.chapter = 'reset';
+  const resetBody = make('div', 'settings-group-body');
+  const resetBlock = make('div', 'settings-block');
+  resetBlock.dataset.child = 'reset-settings';
+  const resetTitle = blockTitle('还原默认设置');
+  const resetRow = make('div', 'settings-row settings-row-top reset-settings-row');
+  const resetText = make('div', 'settings-row-text');
+  const resetDesc = make('div', 'settings-row-desc');
+  resetDesc.dataset.i18n = '将所有设置恢复为默认值。不会影响已登录的账号与登录状态、收藏的歌曲、下载与任务记录、本地文件及当前播放状态。';
+  resetDesc.textContent = tr(resetDesc.dataset.i18n);
+  resetText.append(resetDesc);
+  const resetBtn = make('button', 'btn btn-danger reset-settings-btn');
+  resetBtn.type = 'button';
+  resetBtn.id = 'resetAllSettingsBtn';
+  resetBtn.dataset.i18n = '还原所有设置';
+  resetBtn.textContent = tr('还原所有设置');
+  resetBtn.onclick = () => resetAllSettings();
+  resetRow.append(resetText, resetBtn);
+  resetBlock.append(resetTitle, resetRow);
+  resetBody.append(resetBlock);
+  resetChapter.append(chapterTitle('还原'), resetBody);
+
   const chapters = [
     { key: 'download', label: '下载', element: download },
     reuse(convert, 'convert', '转码'),
     reuse(repair, 'repair', '补全'),
     reuse(appearance, 'appearance', '界面与显示'),
     { key: 'about', label: '关于', element: about },
+    { key: 'reset', label: '还原', element: resetChapter },
   ];
   tree.replaceChildren(...chapters.map(c => c.element));
   tree.dataset.chapterized = '1';
@@ -4387,18 +4514,18 @@ function renderSettings() {
   const s = Object.assign({}, raw);
   const set = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v || ''; };
   const hasOpt = (id, v) => { const el = $(id); return el && [...el.options].some(o => o.value === v); };
-  set('setNeQuality', hasOpt('setNeQuality', s.netease_quality) ? s.netease_quality : 'default');
-  set('setQqQuality', hasOpt('setQqQuality', s.qq_quality) ? s.qq_quality : 'default');
+  set('setNeQuality', hasOpt('setNeQuality', s.netease_quality) ? s.netease_quality : DEFAULT_NE_QUALITY);
+  set('setQqQuality', hasOpt('setQqQuality', s.qq_quality) ? s.qq_quality : DEFAULT_QQ_QUALITY);
   set('setChannels', ['original', 'stereo', 'mono'].includes(s.channels) ? s.channels : 'original');
   set('setMetadataWrite', s.metadata_write !== false);
   set('setWriteCover', s.write_cover !== false);
   set('setRepairCover', s.repair_cover !== false);
-  set('setHqCover', s.hq_cover === true);
+  set('setHqCover', s.hq_cover !== false);
   set('setLyricsSidecar', s.lyrics_sidecar !== false);
-  set('setLyricsEmbed', s.lyrics_embed === true);
-  set('setLyricsTranslation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'none');
+  set('setLyricsEmbed', s.lyrics_embed !== false);
+  set('setLyricsTranslation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'standard');
   set('setTheme', ['system', 'dark', 'light'].includes(s.theme) ? s.theme : 'system');
-  set('setDevicePreset', ['default', 'mp3', 'pen', 'bbk'].includes(s.device_preset) ? s.device_preset : 'default');
+  set('setDevicePreset', ['original', 'mp3', 'pen', 'bbk'].includes(s.device_preset) ? s.device_preset : 'original');
   set('setNeDir', s.netease_dir || (state.defaultDirs && state.defaultDirs.ne) || '');
   set('setNeNaming', s.netease_naming || NAMING_DEFAULT);
   set('setQqDir', s.qq_dir || (state.defaultDirs && state.defaultDirs.qq) || '');
@@ -4407,27 +4534,28 @@ function renderSettings() {
   set('setLanguage', normalizeLangPref(s.language));
   set('setCoverflowLyrics', s.coverflow_lyrics || 'auto');
   set('setSpectrumEnabled', s.spectrum_enabled !== false);
-  set('setLiquidGlass', s.liquid_glass !== false);
+  set('setLiquidGlass', s.liquid_glass === true);
   set('setUiAnimations', s.ui_animations !== false);
   set('setShowLyricTranslation', s.show_lyric_translation !== false);
-  set('setAutoNumber', s.auto_number === true);
-  set('setProgressiveCover', s.progressive_cover !== false);
+  set('setAutoNumber', s.auto_number !== false);
+  set('setProgressiveCover', s.progressive_cover === true);
   set('setRoundedCovers', s.rounded_covers !== false);
-  set('setDeleteFileWithRecord', s.delete_file_on_record_remove !== false);
+  set('setDeleteFileWithRecord', s.delete_file_on_record_remove === true);
   set('setConvertFormat', ['mp3', 'flac', 'm4a', 'ogg', 'wav'].includes(s.convert_format) ? s.convert_format : 'mp3');
-  set('setConvertSampleRate', ['source', '32000', '44100', '48000', '96000', '192000'].includes(s.convert_sample_rate) ? s.convert_sample_rate : 'source');
-  set('setConvertBitrate', ['source', '128', '160', '192', '256', '320'].includes(s.convert_bitrate) ? s.convert_bitrate : 'source');
-  set('setConvertChannels', ['original', 'stereo', 'mono'].includes(s.convert_channels) ? s.convert_channels : 'original');
+  set('setConvertSampleRate', ['source', '32000', '44100', '48000', '96000', '192000'].includes(s.convert_sample_rate) ? s.convert_sample_rate : DEFAULT_CONVERT_SR);
+  set('setConvertBitrate', ['source', '128', '160', '192', '256', '320'].includes(s.convert_bitrate) ? s.convert_bitrate : DEFAULT_CONVERT_BR);
+  set('setConvertChannels', ['original', 'stereo', 'mono'].includes(s.convert_channels) ? s.convert_channels : DEFAULT_CONVERT_CH);
   set('setConvertKeepMetadata', s.convert_keep_metadata !== false);
   set('setConvertKeepCover', s.convert_keep_cover !== false);
   set('setConvertKeepLyricsFile', s.convert_keep_lyrics_file !== false);
   set('setConvertKeepLyricsEmbed', s.convert_keep_lyrics_embed !== false);
-  set('setConvertOverwriteOriginal', s.convert_overwrite_original === true);
+  set('setConvertOverwriteOriginal', s.convert_overwrite_original !== false);
   set('setConvertOutputDir', s.convert_output_dir || '');
-  set('setRepairQualityNe', hasOpt('setRepairQualityNe', s.repair_quality_ne) ? s.repair_quality_ne : 'default');
-  set('setRepairQualityQq', hasOpt('setRepairQualityQq', s.repair_quality_qq) ? s.repair_quality_qq : 'default');
+  set('setRepairQualityNe', hasOpt('setRepairQualityNe', s.repair_quality_ne) ? s.repair_quality_ne : DEFAULT_REPAIR_QUALITY);
+  set('setRepairQualityQq', hasOpt('setRepairQualityQq', s.repair_quality_qq) ? s.repair_quality_qq : DEFAULT_REPAIR_QUALITY);
+  set('setRepairChannels', ['highest', 'original', 'stereo', 'mono'].includes(s.repair_channels) ? s.repair_channels : DEFAULT_REPAIR_CHANNELS);
   set('setRepairOutputDir', s.repair_output_dir || '');
-  set('setRepairOverwriteOriginal', s.repair_overwrite_original === true);
+  set('setRepairOverwriteOriginal', s.repair_overwrite_original !== false);
   set('setRepairMatchMode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact');
   if (typeof syncConvertQuickSettings === 'function') syncConvertQuickSettings();
   const dirs = state.defaultDirs || {};
@@ -4485,18 +4613,18 @@ function applyDevicePreset(preset) {
     setVal('setLyricsTranslation', 'none');
     setChk('setLyricsEmbed', false);
   } else {
-    preset = 'default';
-    setVal('setNeQuality', 'default');
-    setVal('setQqQuality', 'default');
+    preset = 'original';
+    setVal('setNeQuality', DEFAULT_NE_QUALITY);
+    setVal('setQqQuality', DEFAULT_QQ_QUALITY);
     setVal('setChannels', 'original');
     setChk('setMetadataWrite', true);
     setChk('setWriteCover', true);
     setChk('setRepairCover', true);
-    setChk('setHqCover', false);
+    setChk('setHqCover', true);
     s.cover_limit = 500;
     setChk('setLyricsSidecar', true);
-    setVal('setLyricsTranslation', 'none');
-    setChk('setLyricsEmbed', false);
+    setVal('setLyricsTranslation', 'standard');
+    setChk('setLyricsEmbed', true);
   }
   s.device_preset = preset;
   setVal('setDevicePreset', preset);
@@ -4512,37 +4640,39 @@ function collectSettingsFromDom() {
   const cur = state.settings || {};
   const val = (id, fallback) => { const el = $(id); return el ? el.value : fallback; };
   const chk = (id, fallback) => { const el = $(id); return el ? el.checked : fallback; };
-  const neQ = val('setNeQuality', cur.netease_quality || 'default');
-  const qqQ = val('setQqQuality', cur.qq_quality || 'default');
+  const neQ = val('setNeQuality', cur.netease_quality || DEFAULT_NE_QUALITY);
+  const qqQ = val('setQqQuality', cur.qq_quality || DEFAULT_QQ_QUALITY);
   return Object.assign({}, cur, {
-    netease_quality: neQ || 'default', qq_quality: qqQ || 'default',
+    netease_quality: NE_QUALITY_VALUES.includes(neQ) ? neQ : DEFAULT_NE_QUALITY,
+    qq_quality: QQ_QUALITY_VALUES.includes(qqQ) ? qqQ : DEFAULT_QQ_QUALITY,
     metadata_write: chk('setMetadataWrite', cur.metadata_write !== false),
     write_cover: chk('setWriteCover', cur.write_cover !== false),
     repair_cover: chk('setRepairCover', cur.repair_cover !== false),
-    hq_cover: chk('setHqCover', !!cur.hq_cover),
+    hq_cover: chk('setHqCover', cur.hq_cover !== false),
     cover_limit: [0, 300, 500].includes(Number(cur.cover_limit)) ? Number(cur.cover_limit) : 500,
     channels: val('setChannels', cur.channels || 'original') || 'original',
     lyrics_sidecar: chk('setLyricsSidecar', cur.lyrics_sidecar !== false),
-    lyrics_embed: chk('setLyricsEmbed', cur.lyrics_embed === true),
-    lyrics_translation: (() => { const v = val('setLyricsTranslation', cur.lyrics_translation || 'none'); return ['classic', 'standard', 'none'].includes(v) ? v : 'none'; })(),
+    lyrics_embed: chk('setLyricsEmbed', cur.lyrics_embed !== false),
+    lyrics_translation: (() => { const v = val('setLyricsTranslation', cur.lyrics_translation || 'standard'); return ['classic', 'standard', 'none'].includes(v) ? v : 'standard'; })(),
     theme: (() => { const v = val('setTheme', cur.theme || 'system'); return ['system', 'dark', 'light'].includes(v) ? v : 'system'; })(),
-    device_preset: (() => { const v = val('setDevicePreset', cur.device_preset || 'default'); return ['default', 'mp3', 'pen', 'bbk'].includes(v) ? v : 'default'; })(),
-    delete_file_on_record_remove: chk('setDeleteFileWithRecord', cur.delete_file_on_record_remove !== false),
+    device_preset: (() => { const v = val('setDevicePreset', cur.device_preset || 'original'); return ['original', 'mp3', 'pen', 'bbk'].includes(v) ? v : 'original'; })(),
+    delete_file_on_record_remove: chk('setDeleteFileWithRecord', cur.delete_file_on_record_remove === true),
     convert_format: (() => { const v = val('setConvertFormat', cur.convert_format || 'mp3'); return ['mp3', 'flac', 'm4a', 'ogg', 'wav'].includes(v) ? v : 'mp3'; })(),
-    convert_sample_rate: (() => { const v = val('setConvertSampleRate', cur.convert_sample_rate || 'source'); return ['source', '32000', '44100', '48000', '96000', '192000'].includes(v) ? v : 'source'; })(),
-    convert_bitrate: (() => { const v = val('setConvertBitrate', cur.convert_bitrate || 'source'); return ['source', '128', '160', '192', '256', '320'].includes(v) ? v : 'source'; })(),
-    convert_channels: (() => { const v = val('setConvertChannels', cur.convert_channels || 'original'); return ['original', 'stereo', 'mono'].includes(v) ? v : 'original'; })(),
+    convert_sample_rate: (() => { const v = val('setConvertSampleRate', cur.convert_sample_rate || DEFAULT_CONVERT_SR); return ['source', '32000', '44100', '48000', '96000', '192000'].includes(v) ? v : DEFAULT_CONVERT_SR; })(),
+    convert_bitrate: (() => { const v = val('setConvertBitrate', cur.convert_bitrate || DEFAULT_CONVERT_BR); return ['source', '128', '160', '192', '256', '320'].includes(v) ? v : DEFAULT_CONVERT_BR; })(),
+    convert_channels: (() => { const v = val('setConvertChannels', cur.convert_channels || DEFAULT_CONVERT_CH); return ['original', 'stereo', 'mono'].includes(v) ? v : DEFAULT_CONVERT_CH; })(),
     convert_keep_metadata: chk('setConvertKeepMetadata', cur.convert_keep_metadata !== false),
     convert_keep_cover: chk('setConvertKeepCover', cur.convert_keep_cover !== false),
     convert_keep_lyrics_file: chk('setConvertKeepLyricsFile', cur.convert_keep_lyrics_file !== false),
     convert_keep_lyrics_embed: chk('setConvertKeepLyricsEmbed', cur.convert_keep_lyrics_embed !== false),
-    convert_overwrite_original: chk('setConvertOverwriteOriginal', cur.convert_overwrite_original === true),
+    convert_overwrite_original: chk('setConvertOverwriteOriginal', cur.convert_overwrite_original !== false),
     convert_output_dir: $('setConvertOutputDir') ? $('setConvertOutputDir').value.trim() : (cur.convert_output_dir || ''),
     repair_upgrade_audio: false,
-    repair_overwrite_original: chk('setRepairOverwriteOriginal', cur.repair_overwrite_original === true),
+    repair_overwrite_original: chk('setRepairOverwriteOriginal', cur.repair_overwrite_original !== false),
     repair_match_mode: (() => { const v = val('setRepairMatchMode', cur.repair_match_mode || 'exact'); return v === 'fuzzy' ? 'fuzzy' : 'exact'; })(),
-    repair_quality_ne: (() => { const v = val('setRepairQualityNe', cur.repair_quality_ne || 'default'); return REPAIR_QUALITY_NE_VALUES.includes(v) ? v : 'default'; })(),
-    repair_quality_qq: (() => { const v = val('setRepairQualityQq', cur.repair_quality_qq || 'default'); return REPAIR_QUALITY_QQ_VALUES.includes(v) ? v : 'default'; })(),
+    repair_quality_ne: (() => { const v = val('setRepairQualityNe', cur.repair_quality_ne || DEFAULT_REPAIR_QUALITY); return REPAIR_QUALITY_NE_VALUES.includes(v) ? v : DEFAULT_REPAIR_QUALITY; })(),
+    repair_quality_qq: (() => { const v = val('setRepairQualityQq', cur.repair_quality_qq || DEFAULT_REPAIR_QUALITY); return REPAIR_QUALITY_QQ_VALUES.includes(v) ? v : DEFAULT_REPAIR_QUALITY; })(),
+    repair_channels: (() => { const v = val('setRepairChannels', cur.repair_channels || DEFAULT_REPAIR_CHANNELS); return ['highest', 'original', 'stereo', 'mono'].includes(v) ? v : DEFAULT_REPAIR_CHANNELS; })(),
     repair_output_dir: $('setRepairOutputDir') ? $('setRepairOutputDir').value.trim() : (cur.repair_output_dir || ''),
     netease_dir: ($('setNeDir') ? $('setNeDir').value.trim() : (cur.netease_dir || '')),
     qq_dir: ($('setQqDir') ? $('setQqDir').value.trim() : (cur.qq_dir || '')),
@@ -4550,14 +4680,14 @@ function collectSettingsFromDom() {
     netease_naming: ($('setNeNaming') ? $('setNeNaming').value.trim() : '') || cur.netease_naming || NAMING_DEFAULT,
     qq_naming: ($('setQqNaming') ? $('setQqNaming').value.trim() : '') || cur.qq_naming || NAMING_DEFAULT,
     language: normalizeLangPref($('setLanguage') ? $('setLanguage').value : (cur.language || 'auto')),
-    progressive_cover: chk('setProgressiveCover', cur.progressive_cover !== false),
+    progressive_cover: chk('setProgressiveCover', cur.progressive_cover === true),
     rounded_covers: chk('setRoundedCovers', cur.rounded_covers !== false),
-    liquid_glass: chk('setLiquidGlass', cur.liquid_glass !== false),
+    liquid_glass: chk('setLiquidGlass', cur.liquid_glass === true),
     ui_animations: chk('setUiAnimations', cur.ui_animations !== false),
     show_lyric_translation: chk('setShowLyricTranslation', cur.show_lyric_translation !== false),
     coverflow_lyrics: $('setCoverflowLyrics') ? $('setCoverflowLyrics').value : (cur.coverflow_lyrics || 'auto'),
     spectrum_enabled: chk('setSpectrumEnabled', cur.spectrum_enabled !== false),
-    auto_number: chk('setAutoNumber', !!cur.auto_number),
+    auto_number: chk('setAutoNumber', cur.auto_number !== false),
   });
 }
 function setSettingsStatus(text, cls = 'ok') {
@@ -4597,30 +4727,43 @@ async function autoSaveSettings(immediate = false) {
   }
 }
 
+async function resetAllSettings() {
+  const ok = await askConfirm(
+    tr('确定要将所有设置还原为默认值吗？账号与登录状态、收藏歌曲、下载与任务记录、本地文件及播放状态不会被影响。'),
+    tr('还原所有设置')
+  );
+  if (!ok) return;
+  // Cancel a pending debounce and serialize behind any in-flight save so an
+  // older snapshot can never overwrite the freshly reset defaults on disk.
+  if (settingsSaveTimer) { clearTimeout(settingsSaveTimer); settingsSaveTimer = null; }
+  const seq = ++settingsSaveSeq;
+  try {
+    const request = settingsSaveQueue.catch(() => {}).then(() => invoke('reset_settings'));
+    settingsSaveQueue = request;
+    const saved = await request;
+    if (seq !== settingsSaveSeq) return;
+    state.settings = saved;
+    normalizeSettingsOptionLists();
+    renderSettings();
+    applyThemeSetting();
+    if (typeof applySpectrumSetting === 'function') applySpectrumSetting();
+    if (typeof refreshCoverLoadingForSetting === 'function') refreshCoverLoadingForSetting();
+    const eff = await resolveEffectiveLanguage(saved.language);
+    applyLanguage(eff);
+    renderSettings();
+    setSettingsStatus(tr('已还原为默认设置'), 'ok');
+    clearTimeout(autoSaveSettings._hide);
+    autoSaveSettings._hide = setTimeout(() => setSettingsStatus('', 'ok'), 2200);
+    toast(tr('已还原所有设置为默认值'));
+  } catch (e) {
+    setSettingsStatus(String(e), 'err');
+    toast(String(e), 'err');
+  }
+}
+
 // ==================== Player ====================
-const NE_QUALITIES = [
-  ['default', '默认（最高质量）'],
-  ['standard', '标准 16bit 44.1kHz Mp3'],
-  ['exhigh', '极高 16bit 44.1kHz Mp3'],
-  ['lossless', '无损 16bit 44.1kHz Flac'],
-  ['hires', '高解析 24bit 96kHz Flac'],
-  ['jyeffect', '高清臻音 24bit 96kHz Flac'],
-  ['sky', '沉浸环绕 24bit 96kHz Flac'],
-  ['jymaster', '超清母带 24bit 192kHz Flac'],
-  ['dolby', '杜比全景声 24bit 48kHz Mp4'],
-];
-const QQ_QUALITIES = [
-  ['default', '默认（最高质量）'],
-  ['AI00', '臻品母带 24bit 192kHz Flac'],
-  ['Q000', '臻品音质 24bit 48kHz Flac'],
-  ['Q001', '臻品全景声 5.1 24bit 48kHz Flac'],
-  ['Q003', '臻品全景声 7.1 24bit 48kHz Ogg'],
-  ['DT03', 'DTS:X 24bit 48kHz Mp4'],
-  ['F000', 'SQ 无损 16bit 44.1kHz Flac'],
-  ['O801', 'OGG 640 16bit 44.1kHz Ogg'],
-  ['M800', 'MP3 320 16bit 44.1kHz Mp3'],
-  ['M500', 'MP3 128 16bit 44.1kHz Mp3'],
-];
+const NE_QUALITIES = NE_QUALITY_OPTIONS;
+const QQ_QUALITIES = QQ_QUALITY_OPTIONS;
 const DEFAULT_THEME = '210, 210, 214';
 // Derive a higher-resolution cover URL for large displays.  QQ Music's
 // photo_new service supports fixed buckets (300/500/800/1200; R1000 is 404);
@@ -4783,6 +4926,300 @@ async function toggleFavorite(s = state.player.current) {
   }
 }
 
+// ==================== Cover save & cross-platform favorite context menu ====================
+let favMenuSong = null;
+let touchPress = null;
+let suppressTouchClickUntil = 0;
+let suppressContextMenuUntil = 0;
+let suppressOutsideClickUntil = 0;
+function songForCoverContext(target) {
+  const el = target instanceof Element ? target : null;
+  if (!el) return null;
+  const cfItem = el.closest('#coverFlow .cf-item');
+  if (cfItem) return state.coverFlow?.queue?.[Number(cfItem.dataset.cfIndex)] || null;
+  if (el.closest('#searchDetailCoverSlot')) {
+    const info = state.searchDetail?.info;
+    if (info) return { ...info, artist: info.artist || info.creator || '' };
+    const img = $('searchDetailCover');
+    return img && img.src ? { name: '', artist: '', pic: img.dataset.coverSrc || img.src } : null;
+  }
+  const queueBtn = el.closest('.play-queue-item');
+  if (queueBtn && el.closest('.play-queue-cover-slot')) {
+    return state.player.queue[Number(queueBtn.dataset.queueIndex)] || null;
+  }
+  const row = el.closest('.track');
+  if (row && el.closest('.song-cover-slot')) {
+    return state.lists[row.parentElement?.id]?.[Number(row.dataset.row)] || null;
+  }
+  if (el.closest('#playCoverWrap, #playerCoverWrap')) return state.player.current || null;
+  const slot = el.closest('.cover-slot');
+  if (slot && slot.dataset.coverTitle) {
+    const img = slot.querySelector('img');
+    const pic = (img && (img.dataset.coverSrc || img.currentSrc || img.getAttribute('src'))) || '';
+    return pic ? { name: slot.dataset.coverTitle, artist: slot.dataset.coverArtist || '', pic } : null;
+  }
+  return null;
+}
+function songForFavoriteContext(target) {
+  const el = target instanceof Element ? target : null;
+  if (!el) return null;
+  if (el.closest('#playFavBtn, #playerFavBtn')) return state.player.current || null;
+  const row = el.closest('.track');
+  if (row && el.closest('.track-like')) {
+    return state.lists[row.parentElement?.id]?.[Number(row.dataset.row)] || null;
+  }
+  return null;
+}
+function favoriteButtonFromTarget(target) {
+  const el = target instanceof Element ? target : null;
+  if (!el) return null;
+  const btn = el.closest('#playFavBtn, #playerFavBtn, .track-like');
+  return btn && !btn.disabled ? btn : null;
+}
+function neteaseHighestCoverUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw || /^(data:|blob:)/i.test(raw) || !/music\.126\.net/i.test(raw)) return raw;
+  // NetEase's ?param=WxH query returns a resized copy; drop it to fetch the
+  // original uploaded artwork at its full resolution.
+  try {
+    const u = new URL(raw);
+    u.searchParams.delete('param');
+    return u.toString();
+  } catch (_) {
+    return raw.replace(/([?&])param=\d+y\d+(&?)/i, (m, p1, rest) => rest ? p1 : '').replace(/[?&]$/, '');
+  }
+}
+function coverSaveUrl(song) {
+  const pic = song && song.pic ? String(song.pic) : '';
+  if (!pic) return '';
+  if (/^(data:|blob:)/i.test(pic)) return pic;
+  if (/music\.126\.net/i.test(pic)) return neteaseHighestCoverUrl(pic);
+  if (songSource(song) === 'qq' || /y\.gtimg\.cn|qq\.com/i.test(pic)) return hiresCoverUrl(pic, 1200);
+  return pic;
+}
+async function saveCoverFromContext(song) {
+  if (!song || !song.pic) { toast(tr('当前歌曲没有封面图片'), 'err'); return; }
+  const artist = song.artist || song.creator || (song.artists || []).map(a => a && (a.name || a)).filter(Boolean).join(' / ');
+  try {
+    const saved = await invoke('save_cover_image', {
+      url: coverSaveUrl(song), title: song.name || '', artist,
+    });
+    if (saved) toast(tr('封面图片已保存：{path}', { path: saved }), 'ok');
+  } catch (e) {
+    toast(tr('保存封面失败：{err}', { err: String(e && e.message ? e.message : e) }), 'err');
+  }
+}
+function hideContextMenu() {
+  const menu = $('customContextMenu');
+  if (menu) menu.classList.add('hidden');
+  favMenuSong = null;
+}
+function showFavoriteContextMenu(x, y, song) {
+  const menu = $('customContextMenu');
+  if (!menu) return;
+  favMenuSong = song;
+  const item = $('favOtherPlatformItem');
+  if (item) {
+    const target = songSource(song) === 'qq' ? 'ne' : 'qq';
+    const loggedIn = target === 'qq' ? !!state.qq : !!state.account;
+    item.disabled = !loggedIn;
+    item.classList.toggle('is-disabled', !loggedIn);
+    item.setAttribute('aria-disabled', loggedIn ? 'false' : 'true');
+  }
+  menu.classList.remove('hidden');
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - rect.width - 8, x + 2));
+  const top = Math.max(8, Math.min(window.innerHeight - rect.height - 8, y + 2));
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+function handleAppContextMenu(e) {
+  if (Date.now() < suppressContextMenuUntil) return;
+  const saveSong = songForCoverContext(e.target);
+  if (saveSong) {
+    hideContextMenu(); cancelTouchPress();
+    if (lastPointerType !== 'mouse') {
+      suppressTouchClickUntil = Date.now() + 900;
+      suppressContextMenuUntil = Date.now() + 900;
+    }
+    saveCoverFromContext(saveSong);
+    return;
+  }
+  const favSong = songForFavoriteContext(e.target);
+  if (favSong) {
+    cancelTouchPress();
+    if (lastPointerType !== 'mouse') {
+      suppressTouchClickUntil = Date.now() + 900;
+      suppressContextMenuUntil = Date.now() + 900;
+    }
+    const x = Number.isFinite(e.clientX) ? e.clientX : 0;
+    const y = Number.isFinite(e.clientY) ? e.clientY : 0;
+    showFavoriteContextMenu(x, y, favSong);
+    return;
+  }
+  hideContextMenu();
+}
+function normMatchText(value) {
+  return String(value || '').replace(/<[^>]*>/g, '').normalize('NFKC').toLowerCase()
+    .replace(/[\s\-_'"“”‘’.,，。·:：;；!！?？()（）\[\]【】{}《》<>\/\\]+/g, '');
+}
+function artistSetFor(song) {
+  const list = Array.isArray(song?.artists) && song.artists.length
+    ? song.artists.map(a => (a && typeof a === 'object' ? a.name : a))
+    : String(song?.artist || '').split(/[\/,&，、;；]/);
+  return new Set(list.map(normMatchText).filter(Boolean));
+}
+function matchTitleExact(source, cand) {
+  const a = normMatchText(source && source.name), b = normMatchText(cand && cand.name);
+  return !!a && a === b;
+}
+function matchArtists(source, cand) {
+  const a = artistSetFor(source), b = artistSetFor(cand);
+  if (!a.size || !b.size) return false;
+  for (const name of a) if (!b.has(name)) return false;
+  return true;
+}
+async function findOtherPlatformSong(song, target) {
+  const queries = [];
+  const primary = [song.name, song.artist].filter(Boolean).join(' ').trim();
+  if (primary) queries.push(primary);
+  if (song.name && !queries.includes(song.name)) queries.push(song.name);
+  for (const keyword of queries) {
+    const list = target === 'qq'
+      ? await invoke('qq_search', { keyword, limit: 10 })
+      : await invoke('search_songs', { keyword, limit: 10 });
+    if (!Array.isArray(list) || !list.length) continue;
+    let best = null, bestDiff = Infinity;
+    for (const cand of list) {
+      if (!cand || !matchTitleExact(song, cand) || !matchArtists(song, cand)) continue;
+      const d1 = Number(song.duration) || 0, d2 = Number(cand.duration) || 0;
+      let diff = 50;
+      if (d1 > 0 && d2 > 0) {
+        diff = Math.abs(d1 - d2);
+        if (diff > 25) continue;
+      }
+      if (!best || diff < bestDiff) { best = cand; bestDiff = diff; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+async function favoriteToOtherPlatform(song) {
+  if (!song) { toast(tr('当前没有播放歌曲'), 'err'); return; }
+  const from = songSource(song);
+  const target = from === 'qq' ? 'ne' : 'qq';
+  const platformName = target === 'qq' ? tr('QQ 音乐') : tr('网易云音乐');
+  if (target === 'qq' && !state.qq) { toast(tr('请先登录 QQ 音乐'), 'err'); return; }
+  if (target === 'ne' && !state.account) { toast(tr('请先登录网易云音乐'), 'err'); return; }
+  if (state.favBusy) return;
+  state.favBusy = true;
+  try {
+    let matched;
+    try { matched = await findOtherPlatformSong(song, target); }
+    catch (e) {
+      throw new Error(tr('搜索另一平台失败：{err}', { err: String(e && e.message ? e.message : e) }));
+    }
+    if (!matched) {
+      throw new Error(tr('未能准确匹配另一平台的歌曲：{name} - {artist}', {
+        name: song.name || tr('未知歌曲'), artist: song.artist || tr('未知艺术家'),
+      }));
+    }
+    const key = favKeyFor(target, matched);
+    if (!key) throw new Error(tr('匹配结果缺少平台标识，无法收藏'));
+    if (!state.likedReady[target]) { try { await ensureLibrary(target); } catch (_) {} }
+    if (!state.likedSets[target].has(key)) {
+      if (target === 'qq') {
+        await invoke('qq_set_like', { mid: String(matched.mid || ''), songId: Number(matched.id) || 0, liked: true });
+      } else {
+        await invoke('ne_set_like', { songId: Number(matched.id) || 0, liked: true });
+      }
+    }
+    applyFavoriteLocal(target, matched, true);
+    updateRowFavorites();
+    toast(tr('已收藏到{platform}：{name}', { platform: platformName, name: matched.name || song.name || '' }), 'ok');
+  } catch (e) {
+    toast(String(e && e.message ? e.message : e), 'err');
+  } finally {
+    state.favBusy = false;
+    updateFavoriteUI(false);
+  }
+}
+function favoriteToOtherPlatformFromMenu() {
+  const song = favMenuSong;
+  hideContextMenu();
+  if (song) favoriteToOtherPlatform(song);
+}
+function cancelTouchPress() {
+  if (touchPress && touchPress.timer) clearTimeout(touchPress.timer);
+  touchPress = null;
+}
+function touchContextTarget(target) {
+  const el = target instanceof Element ? target : null;
+  if (!el) return null;
+  const btn = favoriteButtonFromTarget(el);
+  if (btn) {
+    const song = songForFavoriteContext(btn);
+    return song ? { kind: 'fav', song } : null;
+  }
+  const song = songForCoverContext(el);
+  return song && song.pic ? { kind: 'cover', song } : null;
+}
+function initTouchContextActions() {
+  document.addEventListener('pointerdown', (e) => {
+    if ((e.pointerType || 'mouse') === 'mouse') return;
+    const hit = touchContextTarget(e.target);
+    if (!hit) return;
+    cancelTouchPress();
+    const x = e.clientX, y = e.clientY;
+    const timer = setTimeout(() => {
+      if (!touchPress) return;
+      touchPress = null;
+      suppressTouchClickUntil = Date.now() + 900;
+      suppressContextMenuUntil = Date.now() + 900;
+      if (hit.kind === 'fav') showFavoriteContextMenu(x + 10, y + 10, hit.song);
+      else saveCoverFromContext(hit.song);
+    }, 560);
+    touchPress = { timer, x, y, pointerId: e.pointerId };
+  }, { passive: true, capture: true });
+  document.addEventListener('pointermove', (e) => {
+    if (!touchPress || e.pointerId !== touchPress.pointerId) return;
+    if (Math.hypot(e.clientX - touchPress.x, e.clientY - touchPress.y) > 12) cancelTouchPress();
+  }, { passive: true, capture: true });
+  ['pointerup', 'pointercancel'].forEach(type => document.addEventListener(type, (e) => {
+    if (touchPress && (type === 'pointercancel' || e.pointerId === touchPress.pointerId)) cancelTouchPress();
+  }, { passive: true, capture: true }));
+  window.addEventListener('blur', cancelTouchPress);
+  document.addEventListener('click', (e) => {
+    const now = Date.now();
+    if (now < suppressOutsideClickUntil) {
+      suppressOutsideClickUntil = 0;
+      if (!(e.target instanceof Element) || !e.target.closest('#customContextMenu')) {
+        e.preventDefault(); e.stopPropagation(); return;
+      }
+    }
+    if (now < suppressTouchClickUntil) {
+      if (e.target instanceof Element && e.target.closest('#customContextMenu')) {
+        suppressTouchClickUntil = 0;
+        return;
+      }
+      suppressTouchClickUntil = 0;
+      e.preventDefault(); e.stopPropagation();
+    }
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    const menu = $('customContextMenu');
+    if (!menu || menu.classList.contains('hidden')) return;
+    if (!(e.target instanceof Element) || !e.target.closest('#customContextMenu')) {
+      hideContextMenu();
+      if ((e.pointerType || 'mouse') !== 'mouse') suppressOutsideClickUntil = Date.now() + 450;
+    }
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideContextMenu(); });
+  window.addEventListener('blur', hideContextMenu);
+  window.addEventListener('resize', hideContextMenu);
+  document.addEventListener('scroll', hideContextMenu, true);
+}
+
 let lastSmtcPush = 0;
 async function pushSmtc(force = false) {
   const now = Date.now();
@@ -4926,17 +5363,24 @@ let playCoverNatural = { w: 0, h: 0 };
 function fitPlayCoverFrame(w, h) {
   const frame = $('playCoverFrame'), wrap = $('playCoverWrap');
   if (!frame || !wrap) return;
-  const W = wrap.clientWidth;
+  const host = wrap.closest('.play-main') || wrap;
+  const W = host.clientWidth;
   if (!w || !h || !W) {
     frame.style.width = '100%';
     frame.style.height = '100%';
+    wrap.style.width = '100%';
+    wrap.style.height = '100%';
     return;
   }
   const ar = w / h;
   let fw, fh;
   if (ar >= 1) { fw = W; fh = W / ar; } else { fh = W; fw = W * ar; }
-  frame.style.width = `${fw.toFixed(1)}px`;
-  frame.style.height = `${fh.toFixed(1)}px`;
+  const fwCss = `${fw.toFixed(1)}px`, fhCss = `${fh.toFixed(1)}px`;
+  frame.style.width = fwCss;
+  frame.style.height = fhCss;
+  // The clickable/focusable wrapper hugs the artwork for portrait/landscape covers too.
+  wrap.style.width = fwCss;
+  wrap.style.height = fhCss;
 }
 async function applyCoverTheme(s) {
   const reqId = ++state.player.coverReqId;
@@ -5620,6 +6064,9 @@ function openCoverFlow() {
   }
   const queue = (state.player.queue || []).filter(Boolean);
   if (!queue.length) return;
+  state.player.lyricSizeOpen = false;
+  setLyricToolsVisible(false);
+  syncLyricToolsUI();
   const cf = state.coverFlow;
   cf.queue = queue.slice();
   const cur = currentQueueIndex();
@@ -5954,6 +6401,7 @@ function openPlayerView() {
   updateFullscreenIcons(state.fullscreen);
   warmSpectrumAudio();
   fitPlayCoverFrame(playCoverNatural.w, playCoverNatural.h);
+  syncLyricToolsUI();
   syncPlayView(true);
   updateProgressUI(audioEl());
   state.player.activeLyric = -1;
@@ -5971,6 +6419,9 @@ function closePlayerView() {
   document.documentElement.classList.remove('play-open');
   $('playQueuePanel').classList.add('hidden');
   state.player.queueOpen = false;
+  state.player.lyricSizeOpen = false;
+  setLyricToolsVisible(false);
+  syncLyricToolsUI();
 }
 function watchMiniTitle() {
   const title=$('playerTitle');
@@ -6081,6 +6532,22 @@ function syncPlayView(forceMeta = false) {
   renderPlayQueueIfOpen();
   if (state.coverFlow && state.coverFlow.open) refreshCoverFlowPlaying();
 }
+function syncPlayerProgressTimes() {
+  const prog = document.querySelector('#playerBar .player-progress');
+  if (!prog) return;
+  const tc = $('timeCur'), td = $('timeDur');
+  const hidden = prog.classList.contains('times-hidden');
+  if (!hidden) {
+    const w = Math.max(tc ? tc.offsetWidth : 0, td ? td.offsetWidth : 0, 28);
+    if (w > 0) prog._timeW = w;
+  }
+  const tw = Math.max(Number(prog._timeW) || 28, 28);
+  const cs = getComputedStyle(prog);
+  const gap = parseFloat(cs.columnGap || cs.gap) || 8;
+  const needed = tw * 2 + gap * 2 + 44;
+  const narrow = prog.clientWidth > 0 && prog.clientWidth < needed;
+  prog.classList.toggle('times-hidden', narrow);
+}
 function updateProgressUI(a) {
   const hasSrc = audioLoadedForCurrent();
   let d = hasSrc && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
@@ -6110,6 +6577,7 @@ function updateProgressUI(a) {
   const td = $('timeDur'); if (td && td.textContent !== durStr) td.textContent = durStr;
   const pc = $('playTimeCur'); if (pc && pc.textContent !== curStr) pc.textContent = curStr;
   const pd = $('playTimeDur'); if (pd && pd.textContent !== durStr) pd.textContent = durStr;
+  syncPlayerProgressTimes();
 }
 let playerLoopStarted = false;
 function playerLoopWanted() {
@@ -6428,12 +6896,76 @@ function applyLyricZoom(scale, persist = false) {
   document.documentElement.style.setProperty('--lyric-scale', String(v));
   if (persist) { try { localStorage.setItem(LYRIC_ZOOM_KEY, String(v)); } catch (_) {} }
   recenterActiveLyric(true);
+  syncLyricToolsUI();
 }
 function zoomLyrics(delta) {
   const next = Math.round((state.player.lyricZoom + delta * LYRIC_ZOOM_STEP) * 100) / 100;
   const clamped = Math.round(Math.max(LYRIC_ZOOM_MIN, Math.min(LYRIC_ZOOM_MAX, next)) * 100) / 100;
   if (clamped === state.player.lyricZoom) return;
   applyLyricZoom(clamped, true);
+}
+function syncLyricToolsUI() {
+  const tools = $('playLyricTools'); if (!tools) return;
+  const panel = $('playLyricSizePanel'), sizeBtn = $('playTextSizeBtn'), transBtn = $('playTranslateBtn');
+  const open = !!state.player.lyricSizeOpen;
+  if (panel) panel.classList.toggle('open', open);
+  if (sizeBtn) {
+    sizeBtn.classList.toggle('is-active', open);
+    sizeBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  if (transBtn) {
+    const on = !state.settings || state.settings.show_lyric_translation !== false;
+    transBtn.classList.toggle('is-off', !on);
+    transBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const label = tr(on ? '隐藏歌词翻译' : '显示歌词翻译');
+    transBtn.title = label;
+    transBtn.setAttribute('aria-label', label);
+  }
+  const scale = Number(state.player.lyricZoom) || 1;
+  const zin = $('playLyricZoomIn'), zout = $('playLyricZoomOut');
+  if (zin) zin.disabled = scale >= LYRIC_ZOOM_MAX - 0.001;
+  if (zout) zout.disabled = scale <= LYRIC_ZOOM_MIN + 0.001;
+}
+function toggleLyricSizePanel() {
+  state.player.lyricSizeOpen = !state.player.lyricSizeOpen;
+  syncLyricToolsUI();
+}
+async function toggleLyricTranslationQuick() {
+  const next = state.settings && state.settings.show_lyric_translation === false;
+  state.settings = state.settings || {};
+  state.settings.show_lyric_translation = next;
+  const chk = $('setShowLyricTranslation'); if (chk) chk.checked = next;
+  applyThemeSetting();
+  syncLyricToolsUI();
+  try {
+    const saved = await invoke('save_settings', { settings: state.settings });
+    if (saved) state.settings = saved;
+  } catch (e) { toast(String(e), 'err'); }
+  applyThemeSetting();
+  syncLyricToolsUI();
+  recenterActiveLyric();
+}
+let lyricToolsHideTimer = 0;
+function setLyricToolsVisible(visible, delay = 0) {
+  const tools = $('playLyricTools'); if (!tools) return;
+  if (lyricToolsHideTimer) { clearTimeout(lyricToolsHideTimer); lyricToolsHideTimer = 0; }
+  if (visible) { tools.classList.add('is-visible'); return; }
+  const hide = () => {
+    lyricToolsHideTimer = 0;
+    const wrap = document.querySelector('.play-lyrics-wrap');
+    if (tools.matches(':hover') || (wrap && wrap.matches(':hover'))) return;
+    tools.classList.remove('is-visible');
+  };
+  if (delay > 0) lyricToolsHideTimer = setTimeout(hide, delay); else hide();
+}
+function initLyricTools() {
+  const wrap = document.querySelector('.play-lyrics-wrap'), tools = $('playLyricTools');
+  if (!wrap || !tools) return;
+  wrap.addEventListener('mouseenter', () => setLyricToolsVisible(true));
+  wrap.addEventListener('mouseleave', () => setLyricToolsVisible(false, 180));
+  tools.addEventListener('mouseenter', () => setLyricToolsVisible(true));
+  tools.addEventListener('mouseleave', () => setLyricToolsVisible(false, 180));
+  syncLyricToolsUI();
 }
 function handleLyricZoomKey(e) {
   if (!e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -6962,7 +7494,7 @@ async function playCurrent(keepTime = false) {
   state.player.loadedKey = '';
   a.loop = state.player.mode === 'single';
   $('playerTitle').textContent = s.name || tr('未知歌曲');
-  $('playerArtist').textContent = `${s.artist || ''}${s.album ? ' · ' + s.album : ''}`;
+  $('playerArtist').innerHTML = playerMetaHtml(s) || esc(s.artist || '');
   updateNowPlayingSource(s);
   updateFavoriteUI();
   updatePlayIcons();
@@ -7158,6 +7690,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   state.language = await resolveEffectiveLanguage(langPref);
   I18N.setLang(state.language);
   document.documentElement.lang = documentLangCode(state.language);
+  normalizeSettingsOptionLists();
   applyThemeSetting();
   applyStaticI18n();
   try {
@@ -7181,6 +7714,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   initSettingsNavigation();
   initInfoTooltipSystem();
   applyLyricZoom(loadLyricZoom());
+  initLyricTools();
+  initTouchContextActions();
   state.player.mode = loadPlayOrder();
   updatePlayOrderUI(false);
   updateFavoriteUI(false);
@@ -7235,7 +7770,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await autoSaveSettings(true);
     recenterActiveLyric();
   });
-  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setRoundedCovers', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyricsFile', 'setConvertKeepLyricsEmbed', 'setConvertOverwriteOriginal', 'setRepairQualityNe', 'setRepairQualityQq', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
+  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setRoundedCovers', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyricsFile', 'setConvertKeepLyricsEmbed', 'setConvertOverwriteOriginal', 'setRepairQualityNe', 'setRepairQualityQq', 'setRepairChannels', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -7254,7 +7789,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       autoSaveSettings(true);
     });
   });
-  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyricsFile', 'cvKeepLyricsEmbed', 'cvConvertOverwrite', 'cvLyricsTranslation', 'cvRepairQualityNe', 'cvRepairQualityQq', 'cvRepairMatchMode', 'cvRepairCover', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
+  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyricsFile', 'cvKeepLyricsEmbed', 'cvConvertOverwrite', 'cvLyricsTranslation', 'cvRepairQualityNe', 'cvRepairQualityQq', 'cvRepairChannels', 'cvRepairMatchMode', 'cvRepairCover', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -7269,6 +7804,11 @@ window.addEventListener('DOMContentLoaded', async () => {
         state.settings.repair_cover = true;
       }
       if (id === 'cvConvertOverwrite' || id === 'cvOverwriteOriginal') syncRepairOverwriteUi();
+      // Choosing "原始" as the repair download quality auto-selects the "原始" channel option.
+      if ((id === 'cvRepairQualityNe' || id === 'cvRepairQualityQq') && el.value === 'original') {
+        const ch = $('cvRepairChannels'); if (ch) ch.value = 'original';
+        const sch = $('setRepairChannels'); if (sch) sch.value = 'original';
+      }
       commitQuickSettings();
     });
   });
@@ -7352,9 +7892,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   const syncPlayerH = () => document.documentElement.style.setProperty('--player-h', (pb.offsetHeight || 84) + 'px');
   syncPlayerH();
   if (window.ResizeObserver) new ResizeObserver(syncPlayerH).observe(pb);
+  syncPlayerProgressTimes();
+  window.addEventListener('resize', syncPlayerProgressTimes);
+  if (window.ResizeObserver) {
+    const pp = document.querySelector('#playerBar .player-progress');
+    if (pp) new ResizeObserver(syncPlayerProgressTimes).observe(pp);
+  }
   window.addEventListener('resize', () => {
     syncPlayerH();
     fitPlayCoverFrame(playCoverNatural.w, playCoverNatural.h);
+    syncPlayerProgressTimes();
     if (state.coverFlow && state.coverFlow.open) { layoutCoverFlow(); syncCoverFlowLyric(true); }
     if (!$('playView').classList.contains('hidden')) {
       if ($('playView').classList.contains('controls-idle')) updateIdleSpectrumShift();

@@ -3,6 +3,15 @@
 (function () {
   const EN = {
     '动画':'Animations', '液态玻璃':'Liquid glass', '歌曲译文显示':'Song translation display', '高质量封面':'High-quality cover', '圆角封面':'Rounded covers',
+    '歌词大小':'Lyric size', '放大歌词':'Increase lyric size', '缩小歌词':'Decrease lyric size', '隐藏歌词翻译':'Hide lyric translations', '显示歌词翻译':'Show lyric translations',
+    '收藏到另一平台':'Favorite on the other platform',
+    '当前歌曲没有封面图片':'This song has no cover image',
+    '封面图片已保存：{path}':'Cover image saved: {path}',
+    '保存封面失败：{err}':'Failed to save cover: {err}',
+    '未能准确匹配另一平台的歌曲：{name} - {artist}':'Could not find an accurate match on the other platform: {name} - {artist}',
+    '搜索另一平台失败：{err}':'Search on the other platform failed: {err}',
+    '匹配结果缺少平台标识，无法收藏':'The matched song is missing a platform ID and cannot be favorited',
+    '已收藏到{platform}：{name}':'Favorited on {platform}: {name}',
     'MV下载':'MV downloads', '输出目录':'Output folder', '保留歌词文件':'Keep lyric file', '保留内嵌歌词':'Keep embedded lyrics',
     'QQ音乐':'QQ Music', '全新下载音质 · 网易云':'New download quality · NetEase', '全新下载音质 · QQ音乐':'New download quality · QQ Music',
     '选择输出目录':'Choose output folder',
@@ -665,6 +674,15 @@
 
   const ZH_HANT = {
     '动画':'動畫', '液态玻璃':'液態玻璃', '歌曲译文显示':'歌曲譯文顯示', '高质量封面':'高品質封面', '圆角封面':'圓角封面',
+    '歌词大小':'歌詞大小', '放大歌词':'放大歌詞', '缩小歌词':'縮小歌詞', '隐藏歌词翻译':'隱藏歌詞翻譯', '显示歌词翻译':'顯示歌詞翻譯',
+    '收藏到另一平台':'收藏到另一平台',
+    '当前歌曲没有封面图片':'目前歌曲沒有封面圖片',
+    '封面图片已保存：{path}':'封面圖片已儲存：{path}',
+    '保存封面失败：{err}':'儲存封面失敗：{err}',
+    '未能准确匹配另一平台的歌曲：{name} - {artist}':'未能準確匹配另一平台的歌曲：{name} - {artist}',
+    '搜索另一平台失败：{err}':'搜尋另一平台失敗：{err}',
+    '匹配结果缺少平台标识，无法收藏':'匹配結果缺少平台標識，無法收藏',
+    '已收藏到{platform}：{name}':'已收藏到{platform}：{name}',
     'MV下载':'MV下載', '输出目录':'輸出目錄', '保留歌词文件':'保留歌詞檔案', '保留内嵌歌词':'保留內嵌歌詞',
     'QQ音乐':'QQ音樂', '全新下载音质 · 网易云':'全新下載音質 · 網易雲', '全新下载音质 · QQ音乐':'全新下載音質 · QQ音樂',
     '选择输出目录':'選擇輸出目錄',
@@ -1321,6 +1339,58 @@
     '未知音质': 'Unknown quality'
   };
 
+  Object.assign(EN, {
+    '原始声道数': 'Source channels',
+    '原始': 'Original',
+    '最高': 'Highest',
+    '还原默认设置': 'Restore defaults',
+    '还原所有设置': 'Restore all settings',
+    '将所有设置恢复为默认值。不会影响已登录的账号与登录状态、收藏的歌曲、下载与任务记录、本地文件及当前播放状态。': 'Restore every setting to its default value. Signed-in accounts and sessions, liked songs, download and task history, local files and playback state are not affected.',
+    '确定要将所有设置还原为默认值吗？账号与登录状态、收藏歌曲、下载与任务记录、本地文件及播放状态不会被影响。': 'Restore all settings to their default values? Signed-in accounts and sessions, liked songs, download and task history, local files and playback state will not be affected.',
+    '已还原为默认设置': 'Restored to default settings',
+    '已还原所有设置为默认值': 'All settings were restored to defaults',
+    '开启后，批量下载会按列表顺序将文件命名为 000 歌曲标题、001 歌曲标题…（默认开启）': 'When on, batch downloads name files in list order as 000 Title, 001 Title… (on by default).',
+    '删除已完成的任务记录（下载 / 转码 / 补全）时，同时删除对应的音频文件；歌词文件（.lrc）不会被删除（默认关闭）': 'When removing completed task records (download / convert / repair), also delete the corresponding audio file; lyric files (.lrc) are never deleted (off by default).',
+    'DTS:X 24bit 48kHz Mp4': 'DTS:X 24bit 48kHz Mp4',
+    '腾讯自研 AICodec 24bit 48kHz Nac': 'Tencent AICodec 24bit 48kHz Nac',
+    'OGG 640 16bit 44.1kHz Ogg': 'OGG 640 16bit 44.1kHz Ogg',
+    'OGG 320 16bit 44.1kHz Ogg': 'OGG 320 16bit 44.1kHz Ogg',
+    'OGG 192 16bit 44.1kHz Ogg': 'OGG 192 16bit 44.1kHz Ogg',
+    'OGG 96 16bit 44.1kHz Ogg': 'OGG 96 16bit 44.1kHz Ogg',
+    'MP3 320 16bit 44.1kHz Mp3': 'MP3 320 16bit 44.1kHz Mp3',
+    'MP3 128 16bit 44.1kHz Mp3': 'MP3 128 16bit 44.1kHz Mp3',
+    'AAC 192 16bit 44.1kHz M4a': 'AAC 192 16bit 44.1kHz M4a',
+    'AAC 96 16bit 44.1kHz M4a': 'AAC 96 16bit 44.1kHz M4a',
+    'AAC 48 16bit 44.1kHz M4a': 'AAC 48 16bit 44.1kHz M4a',
+  });
+  Object.assign(ZH_HANT, {
+    '原始声道数': '原始聲道數',
+    '原始': '原始',
+    '最高': '最高',
+    '还原默认设置': '還原預設設定',
+    '还原所有设置': '還原所有設定',
+    '将所有设置恢复为默认值。不会影响已登录的账号与登录状态、收藏的歌曲、下载与任务记录、本地文件及当前播放状态。': '將所有設定恢復為預設值。不會影響已登入的帳號與登入狀態、收藏的歌曲、下載與任務記錄、本機檔案及目前播放狀態。',
+    '确定要将所有设置还原为默认值吗？账号与登录状态、收藏歌曲、下载与任务记录、本地文件及播放状态不会被影响。': '確定要將所有設定還原為預設值嗎？帳號與登入狀態、收藏歌曲、下載與任務記錄、本機檔案及播放狀態不會受到影響。',
+    '已还原为默认设置': '已還原為預設設定',
+    '已还原所有设置为默认值': '已將所有設定還原為預設值',
+    '开启后，批量下载会按列表顺序将文件命名为 000 歌曲标题、001 歌曲标题…（默认开启）': '開啟後，批次下載會按清單順序將檔案命名為 000 歌曲標題、001 歌曲標題…（預設開啟）',
+    '删除已完成的任务记录（下载 / 转码 / 补全）时，同时删除对应的音频文件；歌词文件（.lrc）不会被删除（默认关闭）': '刪除已完成的工作記錄（下載 / 轉碼 / 補全）時，同時刪除對應的音訊檔案；歌詞檔案（.lrc）不會被刪除（預設關閉）',
+    '臻品全景声 7.1': '臻品全景聲 7.1',
+    '臻品全景声 5.1': '臻品全景聲 5.1',
+    '杜比全景声': '杜比全景聲',
+    '腾讯自研 AICodec': '騰訊自研 AICodec',
+    'SQ 无损': 'SQ 無損',
+    'DTS:X': 'DTS:X',
+  });
+  Object.assign(EN, {
+    '补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出；选择「原始」时不重新下载，保留原音频并补齐元数据、封面与歌词。补全功能需至少登录一个平台账号。': 'Repair reads the song ID from the comment first; without an ID it searches by name (NetEase first, then QQ Music) according to the match mode, then downloads audio again at the quality selected for that platform and fills metadata, cover and lyrics. Choosing Original skips the download, keeps the source audio and fills metadata, cover and lyrics instead. At least one platform must be signed in.',
+    '补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。「全新下载音质」选择具体音质时重新下载音频并补齐元数据、封面与歌词；选择「原始」时不重新下载，保留原音频并补齐元数据、封面与歌词（声道自动跟随「原始」）。勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。': 'Repair reads the song ID from the comment first; without an ID it searches by name (NetEase first, then QQ Music): Exact accepts only identical names, while Fuzzy may accept a similar name with matching artists when no exact match exists. If nothing matches, processing stops with a message. At least one platform must be signed in. A concrete New download quality re-downloads the audio and fills metadata, cover and lyrics; Original skips the download, keeps the source audio and fills metadata, cover and lyrics (channels automatically follow Original). With Overwrite original on, the finished file replaces the original in its folder under the original name (the output folder is disabled). Fill song ID only writes the comment metadata and never moves, deletes or overwrites the original file.',
+    '最高：使用所选全新下载音质的原始声道布局；原始：按输入音频的声道数匹配输出，无法获取相同声道布局时自动降级；选择「原始」全新下载音质时会自动设为「原始」。': 'Highest: keep the native channel layout of the selected New download quality. Original: match the output to the input audio channel count, degrading automatically when the same layout is unavailable. Choosing Original as the New download quality sets this to Original automatically.',
+  });
+  Object.assign(ZH_HANT, {
+    '补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出；选择「原始」时不重新下载，保留原音频并补齐元数据、封面与歌词。补全功能需至少登录一个平台账号。': '補全資訊優先讀取備註中的歌曲 ID；無 ID 時按「匹配模式」搜尋歌曲名稱（先網易雲音樂，再 QQ 音樂），匹配後按對應平台選擇的品質重新下載音訊並補齊中繼資料、封面與歌詞後輸出；選擇「原始」時不重新下載，保留原音訊並補齊中繼資料、封面與歌詞。補全功能需至少登入一個平台帳號。',
+    '最高：使用所选全新下载音质的原始声道布局；原始：按输入音频的声道数匹配输出，无法获取相同声道布局时自动降级；选择「原始」全新下载音质时会自动设为「原始」。': '最高：使用所選全新下載品質的原始聲道配置；原始：按輸入音訊的聲道數匹配輸出，無法取得相同聲道配置時自動降級；選擇「原始」全新下載品質時會自動設為「原始」。',
+  });
   let lang = 'zh';
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   function interpolate(s, vars) {

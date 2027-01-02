@@ -619,7 +619,7 @@ pub fn quality_label(code: &str) -> &'static str {
 /// Full quality ladder, highest first.  The setting is a maximum: if the
 /// requested quality has no source for a song we walk down this list.
 const QQ_QUALITY_LADDER: &[&str] = &[
-    "AI00", "Q000", "Q001", "Q003", "DT03", "F000",
+    "AI00", "Q003", "Q001", "DT03", "Q000", "D004", "TL01", "F000",
     "O801", "O800", "O600", "O400", "M800", "M500", "C600", "C400", "C200",
 ];
 

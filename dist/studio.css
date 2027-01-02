@@ -350,8 +350,9 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
   .main > .topbar { flex-direction: column; align-items: stretch; gap: 10px; }
   .main .top-actions { justify-content: flex-start; width: 100%; }
   #topAccountBtn { max-width: 100%; }
-  .sidebar .nav { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 0; overflow: visible; min-width: 0; }
-  .sidebar .nav-item { width: 100%; min-width: 0; padding-inline: 0; justify-content: center; }
+  .sidebar .nav { display: flex; flex-direction: row; gap: 0; overflow: visible; min-width: 0; align-items: center; }
+  .sidebar .nav-group { display: contents; }
+  .sidebar .nav-item { width: auto; flex: 1 1 0; min-width: 0; padding-inline: 0; justify-content: center; }
   #libraryCatTabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; }
   #libraryCatTabs .tab { white-space: normal; overflow-wrap: anywhere; min-width: 0; padding: 8px 3px; }
   #libraryCatTabs morph-icon { display: none; }
@@ -669,3 +670,104 @@ html.square-covers .cf-art,
 html.square-covers .cf-img { border-radius: 0 !important; }
 html.square-covers .skeleton-cover,
 html.square-covers .result-cover { border-radius: 0 !important; }
+/* Custom in-app context menu (favorite -> other platform). */
+.context-menu {
+  position: fixed; z-index: 12000; min-width: 172px; padding: 5px;
+  border-radius: 10px; background: var(--studio-surface); color: var(--text);
+  box-shadow: 0 14px 38px rgba(0,0,0,.32), 0 0 0 1px rgba(255,255,255,.06);
+}
+.context-menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 40px; padding: 10px 14px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--text); font: inherit; font-size: 13px; text-align: left;
+  white-space: nowrap; cursor: pointer; touch-action: manipulation;
+}
+.context-menu-item:hover, .context-menu-item:focus-visible { background: var(--studio-raised); color: var(--text); }
+.context-menu-item morph-icon { color: var(--muted); }
+html[data-theme="light"] .context-menu {
+  box-shadow: 0 14px 38px rgba(20,24,40,.18), 0 0 0 1px rgba(20,24,40,.08);
+}
+.play-pill-btn, .icon-btn, .track-like, .cover-slot, .cover-slot img,
+#playCoverWrap, #playCoverFrame, #playerCoverWrap, .cf-item, .cf-art, .cf-img {
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.cover-slot img, #playerCover, .play-cover, .cf-img { -webkit-user-drag: none; }
+
+/* ==================== v1.1.19: pinned sidebar, favorite buttons, player meta & times ==================== */
+/* Keep Account / Settings pinned to the sidebar bottom at every window size.
+   The upper navigation scrolls inside its own region when height is very small. */
+.nav-group { display: flex; flex-direction: column; gap: inherit; min-width: 0; width: 100%; }
+.nav-bottom { flex: 0 0 auto; margin-top: auto; }
+@media (min-width: 681px) {
+  .sidebar > .nav { flex: 1 1 auto; min-height: 0; }
+  .sidebar .nav-top { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  .sidebar .nav-top::-webkit-scrollbar { display: none; }
+  .sidebar .nav-top > .nav-item { flex-shrink: 0; }
+  .sidebar .nav-item[data-view="account"] { margin-top: 0; }
+}
+@media (max-width: 900px) and (min-width: 681px) {
+  .sidebar .nav-group { align-items: center; }
+}
+@media (min-width: 681px) and (max-height: 640px) {
+  .sidebar { gap: 10px; padding-top: 12px; padding-bottom: 10px; }
+  .brand { padding-bottom: 8px; }
+  .sidebar > .nav { gap: 4px; }
+  .sidebar .nav-group { gap: 3px; }
+  .sidebar .nav-item { padding: 8px 12px; }
+}
+/* Favorite buttons have no persistent frame: only the hollow or filled heart shows at rest.
+   A soft round/pill contour appears on hover or keyboard focus, matching other controls. */
+#playerBar #playerFavBtn.fav-btn,
+#playView #playFavBtn.fav-pill-btn {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#playView #playFavBtn.fav-pill-btn {
+  width: 38px; height: 38px; padding: 0 !important; justify-content: center; gap: 0; border-radius: 50%;
+}
+#playView #playFavBtn.fav-pill-btn .fav-label { display: none; }
+#playerBar #playerFavBtn.fav-btn.is-fav,
+#playView #playFavBtn.fav-pill-btn.is-fav { color: #ee5365 !important; }
+#playerBar #playerFavBtn.fav-btn:hover:not(:disabled),
+#playerBar #playerFavBtn.fav-btn:focus-visible,
+#playView #playFavBtn.fav-pill-btn:hover:not(:disabled),
+#playView #playFavBtn.fav-pill-btn:focus-visible {
+  background-color: rgba(255,255,255,.14) !important;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.22) !important;
+}
+html[data-theme="light"] #playerBar #playerFavBtn.fav-btn:hover:not(:disabled),
+html[data-theme="light"] #playerBar #playerFavBtn.fav-btn:focus-visible,
+html[data-theme="light"] #playView #playFavBtn.fav-pill-btn:hover:not(:disabled),
+html[data-theme="light"] #playView #playFavBtn.fav-pill-btn:focus-visible {
+  background-color: rgba(20,24,40,.1) !important;
+  box-shadow: inset 0 0 0 1px rgba(20,24,40,.18) !important;
+}
+@media (max-width: 900px) {
+  #playView #playFavBtn.fav-pill-btn { width: 34px; height: 34px; }
+}
+.track-like { border-radius: 50%; transition: background .15s, box-shadow .15s; }
+.track-like:hover, .track-like:focus-visible { background: var(--studio-raised); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+html[data-theme="light"] .track-like:hover, html[data-theme="light"] .track-like:focus-visible { box-shadow: inset 0 0 0 1px rgba(20,24,40,.18); }
+.track .track-like[aria-pressed="true"]:hover, .track .track-like[aria-pressed="true"]:focus-visible { color: #ee5365; }
+.context-menu-item:disabled, .context-menu-item[aria-disabled="true"] { color: var(--muted); opacity: .45; cursor: not-allowed; }
+.context-menu-item:disabled:hover, .context-menu-item[aria-disabled="true"]:hover,
+.context-menu-item:disabled:focus-visible, .context-menu-item[aria-disabled="true"]:focus-visible { background: transparent; color: var(--muted); }
+/* Main player bar artist/album links. */
+.player-artist .player-meta-link { color: inherit; cursor: pointer; }
+.player-artist .player-meta-link:hover, .player-artist .player-meta-link:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.player-meta-sep { color: var(--muted); }
+.reset-settings-row { align-items: center; gap: 18px; }
+.reset-settings-row .settings-row-text { flex: 1 1 auto; min-width: 0; }
+.reset-settings-btn { flex: 0 0 auto; white-space: nowrap; }
+/* Stable player-bar times: never show just one side; hide both together when too narrow. */
+#playerBar .player-progress { min-width: 0; overflow: hidden; }
+#playerBar .player-progress #timeCur, #playerBar .player-progress #timeDur {
+  flex: 0 0 auto; min-width: 2.6em; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+#playerBar .player-progress input[type=range] { min-width: 0; flex: 1 1 44px; }
+#playerBar .player-progress.times-hidden #timeCur, #playerBar .player-progress.times-hidden #timeDur { display: none; }

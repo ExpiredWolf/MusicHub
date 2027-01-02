@@ -32,12 +32,16 @@
     </div>
 
     <nav class="nav">
-      <button class="nav-item active" data-view="home" title="发现" data-i18n-title="发现"><morph-icon class="ico" data-icon="compass" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="发现">发现</span></button>
-      <button class="nav-item" data-view="search" title="搜索下载" data-i18n-title="搜索下载"><morph-icon class="ico" data-icon="search" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="搜索下载">搜索下载</span></button>
-      <button class="nav-item" data-view="library" title="我的音乐" data-i18n-title="我的音乐"><morph-icon class="ico" data-icon="heart" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="我的音乐">我的音乐</span></button>
-      <button class="nav-item" data-view="downloads" id="navDownloads" title="任务" data-i18n-title="任务"><morph-icon class="ico" id="navDownloadsIcon" data-icon="save" data-size="18" data-stroke="1.8"></morph-icon><span id="navDownloadsText" data-i18n="任务">任务</span></button>
-      <button class="nav-item" data-view="account" title="账号" data-i18n-title="账号"><morph-icon class="ico" data-icon="user-round" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="账号">账号</span></button>
-      <button class="nav-item" data-view="settings" title="设置" data-i18n-title="设置"><morph-icon class="ico" data-icon="settings" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="设置">设置</span></button>
+      <div class="nav-group nav-top">
+        <button class="nav-item active" data-view="home" title="发现" data-i18n-title="发现"><morph-icon class="ico" data-icon="compass" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="发现">发现</span></button>
+        <button class="nav-item" data-view="search" title="搜索下载" data-i18n-title="搜索下载"><morph-icon class="ico" data-icon="search" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="搜索下载">搜索下载</span></button>
+        <button class="nav-item" data-view="library" title="我的音乐" data-i18n-title="我的音乐"><morph-icon class="ico" data-icon="heart" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="我的音乐">我的音乐</span></button>
+        <button class="nav-item" data-view="downloads" id="navDownloads" title="任务" data-i18n-title="任务"><morph-icon class="ico" id="navDownloadsIcon" data-icon="save" data-size="18" data-stroke="1.8"></morph-icon><span id="navDownloadsText" data-i18n="任务">任务</span></button>
+      </div>
+      <div class="nav-group nav-bottom">
+        <button class="nav-item" data-view="account" title="账号" data-i18n-title="账号"><morph-icon class="ico" data-icon="user-round" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="账号">账号</span></button>
+        <button class="nav-item" data-view="settings" title="设置" data-i18n-title="设置"><morph-icon class="ico" data-icon="settings" data-size="18" data-stroke="1.8"></morph-icon><span data-i18n="设置">设置</span></button>
+      </div>
     </nav>
 
     <div class="sidebar-foot">
@@ -224,36 +228,42 @@
               <div class="settings-row">
                 <label class="settings-row-label" for="setNeQuality" data-i18n="网易云">网易云</label>
                 <select id="setNeQuality" class="select settings-control">
-                  <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
-                  <option value="standard" data-i18n-quality="标准 16bit 44.1kHz Mp3">标准 16bit 44.1kHz Mp3</option>
-                  <option value="exhigh" data-i18n-quality="极高 16bit 44.1kHz Mp3">极高 16bit 44.1kHz Mp3</option>
-                  <option value="lossless" data-i18n-quality="无损 16bit 44.1kHz Flac">无损 16bit 44.1kHz Flac</option>
-                  <option value="hires" data-i18n-quality="高解析 24bit 96kHz Flac">高解析 24bit 96kHz Flac</option>
-                  <option value="jyeffect" data-i18n-quality="高清臻音 24bit 96kHz Flac">高清臻音 24bit 96kHz Flac</option>
-                  <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
                   <option value="jymaster" data-i18n-quality="超清母带 24bit 192kHz Flac">超清母带 24bit 192kHz Flac</option>
                   <option value="dolby" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                  <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
+                  <option value="jyeffect" data-i18n-quality="高清臻音 24bit 96kHz Flac">高清臻音 24bit 96kHz Flac</option>
+                  <option value="hires" data-i18n-quality="高解析 24bit 96kHz Flac">高解析 24bit 96kHz Flac</option>
+                  <option value="lossless" data-i18n-quality="无损 16bit 44.1kHz Flac">无损 16bit 44.1kHz Flac</option>
+                  <option value="exhigh" data-i18n-quality="极高 16bit 44.1kHz Mp3">极高 16bit 44.1kHz Mp3</option>
+                  <option value="standard" data-i18n-quality="标准 16bit 44.1kHz Mp3">标准 16bit 44.1kHz Mp3</option>
                 </select>
               </div>
               <div class="settings-row">
                 <label class="settings-row-label" for="setQqQuality" data-i18n="QQ音乐">QQ音乐</label>
                 <select id="setQqQuality" class="select settings-control">
-                  <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
                   <option value="AI00" data-i18n-quality="臻品母带 24bit 192kHz Flac">臻品母带 24bit 192kHz Flac</option>
-                  <option value="Q000" data-i18n-quality="臻品音质 24bit 48kHz Flac">臻品音质 24bit 48kHz Flac</option>
-                  <option value="Q001" data-i18n-quality="臻品全景声 5.1 24bit 48kHz Flac">臻品全景声 5.1 24bit 48kHz Flac</option>
                   <option value="Q003" data-i18n-quality="臻品全景声 7.1 24bit 48kHz Ogg">臻品全景声 7.1 24bit 48kHz Ogg</option>
+                  <option value="Q001" data-i18n-quality="臻品全景声 5.1 24bit 48kHz Flac">臻品全景声 5.1 24bit 48kHz Flac</option>
                   <option value="DT03" data-i18n-quality="DTS:X 24bit 48kHz Mp4">DTS:X 24bit 48kHz Mp4</option>
+                  <option value="Q000" data-i18n-quality="臻品音质 24bit 48kHz Flac">臻品音质 24bit 48kHz Flac</option>
+                  <option value="D004" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                  <option value="TL01" data-i18n-quality="腾讯自研 AICodec 24bit 48kHz Nac">腾讯自研 AICodec 24bit 48kHz Nac</option>
                   <option value="F000" data-i18n-quality="SQ 无损 16bit 44.1kHz Flac">SQ 无损 16bit 44.1kHz Flac</option>
                   <option value="O801" data-i18n-quality="OGG 640 16bit 44.1kHz Ogg">OGG 640 16bit 44.1kHz Ogg</option>
+                  <option value="O800" data-i18n-quality="OGG 320 16bit 44.1kHz Ogg">OGG 320 16bit 44.1kHz Ogg</option>
+                  <option value="O600" data-i18n-quality="OGG 192 16bit 44.1kHz Ogg">OGG 192 16bit 44.1kHz Ogg</option>
+                  <option value="O400" data-i18n-quality="OGG 96 16bit 44.1kHz Ogg">OGG 96 16bit 44.1kHz Ogg</option>
                   <option value="M800" data-i18n-quality="MP3 320 16bit 44.1kHz Mp3">MP3 320 16bit 44.1kHz Mp3</option>
                   <option value="M500" data-i18n-quality="MP3 128 16bit 44.1kHz Mp3">MP3 128 16bit 44.1kHz Mp3</option>
+                  <option value="C600" data-i18n-quality="AAC 192 16bit 44.1kHz M4a">AAC 192 16bit 44.1kHz M4a</option>
+                  <option value="C400" data-i18n-quality="AAC 96 16bit 44.1kHz M4a">AAC 96 16bit 44.1kHz M4a</option>
+                  <option value="C200" data-i18n-quality="AAC 48 16bit 44.1kHz M4a">AAC 48 16bit 44.1kHz M4a</option>
                 </select>
               </div>
               <div class="settings-row">
                 <label class="settings-row-label" for="setChannels" data-i18n="声道">声道</label>
                 <select id="setChannels" class="select settings-control">
-                  <option value="original" data-i18n="默认（原始声道数）">默认（原始声道数）</option>
+                  <option value="original" data-i18n="原始声道数">原始声道数</option>
                   <option value="stereo" data-i18n="双声道">双声道</option>
                   <option value="mono" data-i18n="单声道">单声道</option>
                 </select>
@@ -359,7 +369,7 @@
                   <div class="settings-row-title-line">
                     <label class="settings-row-label" for="setDeleteFileWithRecord" data-i18n="同步删除文件">同步删除文件</label>
                   </div>
-                  <div class="settings-row-desc" data-i18n="删除已完成的任务记录（下载 / 转码 / 补全）时，同时删除对应的音频文件；歌词文件（.lrc）不会被删除（默认开启）">删除已完成的任务记录（下载 / 转码 / 补全）时，同时删除对应的音频文件；歌词文件（.lrc）不会被删除（默认开启）</div>
+                  <div class="settings-row-desc" data-i18n="删除已完成的任务记录（下载 / 转码 / 补全）时，同时删除对应的音频文件；歌词文件（.lrc）不会被删除（默认关闭）">删除已完成的任务记录（下载 / 转码 / 补全）时，同时删除对应的音频文件；歌词文件（.lrc）不会被删除（默认关闭）</div>
                 </div>
                 <label class="switch"><input type="checkbox" id="setDeleteFileWithRecord"><span class="switch-slider"></span></label>
               </div>
@@ -373,7 +383,7 @@
                 <label class="settings-row-label" for="setAutoNumber" data-i18n="自动编号">自动编号</label>
                 <label class="switch"><input type="checkbox" id="setAutoNumber"><span class="switch-slider"></span></label>
               </div>
-              <div class="settings-row-desc" data-i18n="开启后，批量下载会按列表顺序将文件命名为 000 歌曲标题、001 歌曲标题…（默认关闭）">开启后，批量下载会按列表顺序将文件命名为 000 歌曲标题、001 歌曲标题…（默认关闭）</div>
+              <div class="settings-row-desc" data-i18n="开启后，批量下载会按列表顺序将文件命名为 000 歌曲标题、001 歌曲标题…（默认开启）">开启后，批量下载会按列表顺序将文件命名为 000 歌曲标题、001 歌曲标题…（默认开启）</div>
               <div class="field settings-naming-field">
                 <div class="field-label" data-i18n="网易云">网易云</div>
                 <input class="input" id="setNeNaming" placeholder="{title} - {artist}" oninput="updateNamingPreview('ne')">
@@ -409,10 +419,10 @@
               <div class="settings-row settings-row-top">
                 <label class="settings-row-label" for="setDevicePreset" data-i18n="设备预设">设备预设</label>
                 <select id="setDevicePreset" class="select settings-control">
+                  <option value="original" data-i18n="原始">原始</option>
                   <option value="mp3" data-i18n="普通 MP3">普通 MP3</option>
                   <option value="pen" data-i18n="点读笔">点读笔</option>
                   <option value="bbk" data-i18n="步步高词典笔">步步高词典笔</option>
-                  <option value="default" data-i18n="默认">默认</option>
                 </select>
               </div>
               <div class="settings-row-desc" data-i18n="设备预设只是一键调整下载相关设置到预设值，不会锁定，用户仍可自行调整。预设不改动保存位置以及主题色等无关信息。">设备预设只是一键调整下载相关设置到预设值，不会锁定，用户仍可自行调整。预设不改动保存位置以及主题色等无关信息。</div>
@@ -458,7 +468,7 @@
               <div class="settings-row">
                 <label class="settings-row-label" for="setConvertChannels" data-i18n="声道">声道</label>
                 <select id="setConvertChannels" class="select settings-control">
-                  <option value="original" data-i18n="原始声道">原始声道</option>
+                  <option value="original" data-i18n="原始声道数">原始声道数</option>
                   <option value="stereo" data-i18n="双声道">双声道</option>
                   <option value="mono" data-i18n="单声道">单声道</option>
                 </select>
@@ -501,36 +511,54 @@
               <div class="settings-subhead">
                 <h4 class="settings-l3" data-i18n="全新下载音质">全新下载音质</h4>
               </div>
-              <div class="settings-row-desc" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。">补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。</div>
+              <div class="settings-row-desc" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频并补齐元数据、封面与歌词后输出；选择「原始」时不重新下载，保留原音频并补齐元数据、封面与歌词。补全功能需至少登录一个平台账号。">补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。</div>
               <div class="settings-row">
                 <label class="settings-row-label" for="setRepairQualityNe" data-i18n="网易云">网易云</label>
                 <select id="setRepairQualityNe" class="select settings-control">
-                  <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
-                  <option value="standard" data-i18n-quality="标准 16bit 44.1kHz Mp3">标准 16bit 44.1kHz Mp3</option>
-                  <option value="exhigh" data-i18n-quality="极高 16bit 44.1kHz Mp3">极高 16bit 44.1kHz Mp3</option>
-                  <option value="lossless" data-i18n-quality="无损 16bit 44.1kHz Flac">无损 16bit 44.1kHz Flac</option>
-                  <option value="hires" data-i18n-quality="高解析 24bit 96kHz Flac">高解析 24bit 96kHz Flac</option>
-                  <option value="jyeffect" data-i18n-quality="高清臻音 24bit 96kHz Flac">高清臻音 24bit 96kHz Flac</option>
-                  <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
+                  <option value="original" data-i18n="原始">原始</option>
                   <option value="jymaster" data-i18n-quality="超清母带 24bit 192kHz Flac">超清母带 24bit 192kHz Flac</option>
                   <option value="dolby" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                  <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
+                  <option value="jyeffect" data-i18n-quality="高清臻音 24bit 96kHz Flac">高清臻音 24bit 96kHz Flac</option>
+                  <option value="hires" data-i18n-quality="高解析 24bit 96kHz Flac">高解析 24bit 96kHz Flac</option>
+                  <option value="lossless" data-i18n-quality="无损 16bit 44.1kHz Flac">无损 16bit 44.1kHz Flac</option>
+                  <option value="exhigh" data-i18n-quality="极高 16bit 44.1kHz Mp3">极高 16bit 44.1kHz Mp3</option>
+                  <option value="standard" data-i18n-quality="标准 16bit 44.1kHz Mp3">标准 16bit 44.1kHz Mp3</option>
                 </select>
               </div>
               <div class="settings-row">
                 <label class="settings-row-label" for="setRepairQualityQq" data-i18n="QQ音乐">QQ音乐</label>
                 <select id="setRepairQualityQq" class="select settings-control">
-                  <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
+                  <option value="original" data-i18n="原始">原始</option>
                   <option value="AI00" data-i18n-quality="臻品母带 24bit 192kHz Flac">臻品母带 24bit 192kHz Flac</option>
-                  <option value="Q000" data-i18n-quality="臻品音质 24bit 48kHz Flac">臻品音质 24bit 48kHz Flac</option>
-                  <option value="Q001" data-i18n-quality="臻品全景声 5.1 24bit 48kHz Flac">臻品全景声 5.1 24bit 48kHz Flac</option>
                   <option value="Q003" data-i18n-quality="臻品全景声 7.1 24bit 48kHz Ogg">臻品全景声 7.1 24bit 48kHz Ogg</option>
+                  <option value="Q001" data-i18n-quality="臻品全景声 5.1 24bit 48kHz Flac">臻品全景声 5.1 24bit 48kHz Flac</option>
                   <option value="DT03" data-i18n-quality="DTS:X 24bit 48kHz Mp4">DTS:X 24bit 48kHz Mp4</option>
+                  <option value="Q000" data-i18n-quality="臻品音质 24bit 48kHz Flac">臻品音质 24bit 48kHz Flac</option>
+                  <option value="D004" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                  <option value="TL01" data-i18n-quality="腾讯自研 AICodec 24bit 48kHz Nac">腾讯自研 AICodec 24bit 48kHz Nac</option>
                   <option value="F000" data-i18n-quality="SQ 无损 16bit 44.1kHz Flac">SQ 无损 16bit 44.1kHz Flac</option>
                   <option value="O801" data-i18n-quality="OGG 640 16bit 44.1kHz Ogg">OGG 640 16bit 44.1kHz Ogg</option>
+                  <option value="O800" data-i18n-quality="OGG 320 16bit 44.1kHz Ogg">OGG 320 16bit 44.1kHz Ogg</option>
+                  <option value="O600" data-i18n-quality="OGG 192 16bit 44.1kHz Ogg">OGG 192 16bit 44.1kHz Ogg</option>
+                  <option value="O400" data-i18n-quality="OGG 96 16bit 44.1kHz Ogg">OGG 96 16bit 44.1kHz Ogg</option>
                   <option value="M800" data-i18n-quality="MP3 320 16bit 44.1kHz Mp3">MP3 320 16bit 44.1kHz Mp3</option>
                   <option value="M500" data-i18n-quality="MP3 128 16bit 44.1kHz Mp3">MP3 128 16bit 44.1kHz Mp3</option>
+                  <option value="C600" data-i18n-quality="AAC 192 16bit 44.1kHz M4a">AAC 192 16bit 44.1kHz M4a</option>
+                  <option value="C400" data-i18n-quality="AAC 96 16bit 44.1kHz M4a">AAC 96 16bit 44.1kHz M4a</option>
+                  <option value="C200" data-i18n-quality="AAC 48 16bit 44.1kHz M4a">AAC 48 16bit 44.1kHz M4a</option>
                 </select>
               </div>
+              <div class="settings-row">
+                <label class="settings-row-label" for="setRepairChannels" data-i18n="声道">声道</label>
+                <select id="setRepairChannels" class="select settings-control">
+                  <option value="highest" data-i18n="最高">最高</option>
+                  <option value="original" data-i18n="原始">原始</option>
+                  <option value="stereo" data-i18n="双声道">双声道</option>
+                  <option value="mono" data-i18n="单声道">单声道</option>
+                </select>
+              </div>
+              <div class="settings-row-desc" data-i18n="最高：使用所选全新下载音质的原始声道布局；原始：按输入音频的声道数匹配输出，无法获取相同声道布局时自动降级；选择「原始」全新下载音质时会自动设为「原始」。">最高：使用所选全新下载音质的原始声道布局；原始：按输入音频的声道数匹配输出，无法获取相同声道布局时自动降级；选择「原始」全新下载音质时会自动设为「原始」。</div>
               <div class="settings-row settings-row-top">
                 <div class="settings-row-text">
                   <label class="settings-row-label" for="setRepairMatchMode" data-i18n="匹配模式">匹配模式</label>
@@ -662,7 +690,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.18</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.19</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
@@ -755,7 +783,7 @@
                   </label>
                   <label class="convert-quick-field"><span data-i18n="声道">声道</span>
                     <select id="cvChannels" class="select settings-control">
-                      <option value="original" data-i18n="原始声道">原始声道</option>
+                      <option value="original" data-i18n="原始声道数">原始声道数</option>
                       <option value="stereo" data-i18n="双声道">双声道</option>
                       <option value="mono" data-i18n="单声道">单声道</option>
                     </select>
@@ -781,29 +809,45 @@
                   </label>
                   <label class="convert-quick-field"><span data-i18n="全新下载音质 · 网易云">全新下载音质 · 网易云</span>
                     <select id="cvRepairQualityNe" class="select settings-control">
-                      <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
-                      <option value="standard" data-i18n-quality="标准 16bit 44.1kHz Mp3">标准 16bit 44.1kHz Mp3</option>
-                      <option value="exhigh" data-i18n-quality="极高 16bit 44.1kHz Mp3">极高 16bit 44.1kHz Mp3</option>
-                      <option value="lossless" data-i18n-quality="无损 16bit 44.1kHz Flac">无损 16bit 44.1kHz Flac</option>
-                      <option value="hires" data-i18n-quality="高解析 24bit 96kHz Flac">高解析 24bit 96kHz Flac</option>
-                      <option value="jyeffect" data-i18n-quality="高清臻音 24bit 96kHz Flac">高清臻音 24bit 96kHz Flac</option>
-                      <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
+                      <option value="original" data-i18n="原始">原始</option>
                       <option value="jymaster" data-i18n-quality="超清母带 24bit 192kHz Flac">超清母带 24bit 192kHz Flac</option>
                       <option value="dolby" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                      <option value="sky" data-i18n-quality="沉浸环绕 24bit 96kHz Flac">沉浸环绕 24bit 96kHz Flac</option>
+                      <option value="jyeffect" data-i18n-quality="高清臻音 24bit 96kHz Flac">高清臻音 24bit 96kHz Flac</option>
+                      <option value="hires" data-i18n-quality="高解析 24bit 96kHz Flac">高解析 24bit 96kHz Flac</option>
+                      <option value="lossless" data-i18n-quality="无损 16bit 44.1kHz Flac">无损 16bit 44.1kHz Flac</option>
+                      <option value="exhigh" data-i18n-quality="极高 16bit 44.1kHz Mp3">极高 16bit 44.1kHz Mp3</option>
+                      <option value="standard" data-i18n-quality="标准 16bit 44.1kHz Mp3">标准 16bit 44.1kHz Mp3</option>
                     </select>
                   </label>
                   <label class="convert-quick-field"><span data-i18n="全新下载音质 · QQ音乐">全新下载音质 · QQ音乐</span>
                     <select id="cvRepairQualityQq" class="select settings-control">
-                      <option value="default" data-i18n-quality="默认（最高质量）">默认（最高质量）</option>
+                      <option value="original" data-i18n="原始">原始</option>
                       <option value="AI00" data-i18n-quality="臻品母带 24bit 192kHz Flac">臻品母带 24bit 192kHz Flac</option>
-                      <option value="Q000" data-i18n-quality="臻品音质 24bit 48kHz Flac">臻品音质 24bit 48kHz Flac</option>
-                      <option value="Q001" data-i18n-quality="臻品全景声 5.1 24bit 48kHz Flac">臻品全景声 5.1 24bit 48kHz Flac</option>
                       <option value="Q003" data-i18n-quality="臻品全景声 7.1 24bit 48kHz Ogg">臻品全景声 7.1 24bit 48kHz Ogg</option>
+                      <option value="Q001" data-i18n-quality="臻品全景声 5.1 24bit 48kHz Flac">臻品全景声 5.1 24bit 48kHz Flac</option>
                       <option value="DT03" data-i18n-quality="DTS:X 24bit 48kHz Mp4">DTS:X 24bit 48kHz Mp4</option>
+                      <option value="Q000" data-i18n-quality="臻品音质 24bit 48kHz Flac">臻品音质 24bit 48kHz Flac</option>
+                      <option value="D004" data-i18n-quality="杜比全景声 24bit 48kHz Mp4">杜比全景声 24bit 48kHz Mp4</option>
+                      <option value="TL01" data-i18n-quality="腾讯自研 AICodec 24bit 48kHz Nac">腾讯自研 AICodec 24bit 48kHz Nac</option>
                       <option value="F000" data-i18n-quality="SQ 无损 16bit 44.1kHz Flac">SQ 无损 16bit 44.1kHz Flac</option>
                       <option value="O801" data-i18n-quality="OGG 640 16bit 44.1kHz Ogg">OGG 640 16bit 44.1kHz Ogg</option>
+                      <option value="O800" data-i18n-quality="OGG 320 16bit 44.1kHz Ogg">OGG 320 16bit 44.1kHz Ogg</option>
+                      <option value="O600" data-i18n-quality="OGG 192 16bit 44.1kHz Ogg">OGG 192 16bit 44.1kHz Ogg</option>
+                      <option value="O400" data-i18n-quality="OGG 96 16bit 44.1kHz Ogg">OGG 96 16bit 44.1kHz Ogg</option>
                       <option value="M800" data-i18n-quality="MP3 320 16bit 44.1kHz Mp3">MP3 320 16bit 44.1kHz Mp3</option>
                       <option value="M500" data-i18n-quality="MP3 128 16bit 44.1kHz Mp3">MP3 128 16bit 44.1kHz Mp3</option>
+                      <option value="C600" data-i18n-quality="AAC 192 16bit 44.1kHz M4a">AAC 192 16bit 44.1kHz M4a</option>
+                      <option value="C400" data-i18n-quality="AAC 96 16bit 44.1kHz M4a">AAC 96 16bit 44.1kHz M4a</option>
+                      <option value="C200" data-i18n-quality="AAC 48 16bit 44.1kHz M4a">AAC 48 16bit 44.1kHz M4a</option>
+                    </select>
+                  </label>
+                  <label class="convert-quick-field"><span data-i18n="声道">声道</span>
+                    <select id="cvRepairChannels" class="select settings-control">
+                      <option value="highest" data-i18n="最高">最高</option>
+                      <option value="original" data-i18n="原始">原始</option>
+                      <option value="stereo" data-i18n="双声道">双声道</option>
+                      <option value="mono" data-i18n="单声道">单声道</option>
                     </select>
                   </label>
                   <label class="convert-quick-field"><span data-i18n="匹配模式">匹配模式</span>
@@ -820,7 +864,7 @@
                   <label class="convert-check"><input type="checkbox" id="cvLyricsEmbed"><span data-i18n="歌词写入">歌词写入</span></label>
                   <label class="convert-check"><input type="checkbox" id="cvOverwriteOriginal"><span data-i18n="覆盖原文件">覆盖原文件</span></label>
                 </div>
-                <div class="muted small" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。">补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。</div>
+                <div class="muted small" data-i18n="补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。「全新下载音质」选择具体音质时重新下载音频并补齐元数据、封面与歌词；选择「原始」时不重新下载，保留原音频并补齐元数据、封面与歌词（声道自动跟随「原始」）。勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。">补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐）：精确模式仅接受名称完全一致的结果，模糊模式在没有完全一致结果时允许名称相近且艺术家相符的歌曲并在结果中标注；仍无匹配则停止处理并提示。补全需至少登录一个平台账号。按「全新下载音质」重新下载音频并补齐元数据、封面与歌词；勾选「覆盖原文件」时处理完成后在原文件所在目录替换原文件并恢复原文件名（输出文件夹置灰不可用）；「补全歌曲ID」只写入备注元数据，不移动、不删除、不覆盖原文件。</div>
               </div>
               <div class="convert-output-row" id="convertOutputRow">
                 <span class="field-label" data-i18n="输出文件夹">输出文件夹</span>
@@ -934,6 +978,7 @@
     <div class="player-meta-line"><span id="playerSource" class="source-badge hidden"></span><span id="playerArtist" class="player-artist">点击任意歌曲开始播放</span></div>
   </div>
   <div class="player-controls">
+    <button class="icon-btn fav-btn" id="playerFavBtn" onclick="toggleFavorite()" title="收藏（暂无播放歌曲）" aria-label="收藏（暂无播放歌曲）" aria-pressed="false" disabled><morph-icon id="playerFavIcon" data-icon="heart" data-size="17" data-stroke="2"></morph-icon></button>
     <button class="icon-btn" onclick="prevSong()" title="上一首" data-i18n-title="上一首"><morph-icon data-icon="skip-back" data-size="17" data-stroke="2"></morph-icon></button>
     <button class="icon-btn play" id="playBtn" onclick="togglePlay()" title="播放/暂停" data-i18n-title="播放/暂停"><morph-icon id="playPauseMini" data-icon="play" data-size="18" data-stroke="2"></morph-icon></button>
     <button class="icon-btn" onclick="nextSong()" title="下一首" data-i18n-title="下一首"><morph-icon data-icon="skip-forward" data-size="17" data-stroke="2"></morph-icon></button>
@@ -945,7 +990,6 @@
     <span id="timeDur">0:00</span>
   </div>
   <div class="player-actions">
-    <button class="icon-btn fav-btn" id="playerFavBtn" onclick="toggleFavorite()" title="收藏（暂无播放歌曲）" aria-label="收藏（暂无播放歌曲）" aria-pressed="false" disabled><morph-icon id="playerFavIcon" data-icon="heart" data-size="17" data-stroke="2"></morph-icon></button>
     <select id="playerQuality" class="select" title="播放音质" data-i18n-title="播放音质"></select>
     <button class="icon-btn download-icon" onclick="playerDownload()" title="下载当前歌曲" data-i18n-title="下载当前歌曲"><morph-icon data-icon="download"></morph-icon></button>
   </div>
@@ -987,6 +1031,16 @@
       <section class="play-lyrics-wrap">
         <div id="playLyrics" class="play-lyrics"><div class="play-lyrics-empty">暂无歌词</div></div>
       </section>
+      <div class="play-lyric-tools" id="playLyricTools">
+        <div class="play-lyric-tool-col">
+          <button type="button" class="play-lyric-tool-btn" id="playTextSizeBtn" onclick="toggleLyricSizePanel()" title="歌词大小" data-i18n-title="歌词大小" aria-expanded="false"><img src="icons/text-size.png" alt="" draggable="false"></button>
+          <button type="button" class="play-lyric-tool-btn" id="playTranslateBtn" onclick="toggleLyricTranslationQuick()" title="隐藏歌词翻译" aria-pressed="true"><img src="icons/translate.png" alt="" draggable="false"></button>
+        </div>
+        <div class="play-lyric-size-panel" id="playLyricSizePanel">
+          <button type="button" class="play-lyric-tool-btn play-lyric-size-btn" id="playLyricZoomIn" onclick="zoomLyrics(1)" title="放大歌词" data-i18n-title="放大歌词" aria-label="放大歌词" data-i18n-aria-label="放大歌词">+</button>
+          <button type="button" class="play-lyric-tool-btn play-lyric-size-btn" id="playLyricZoomOut" onclick="zoomLyrics(-1)" title="缩小歌词" data-i18n-title="缩小歌词" aria-label="缩小歌词" data-i18n-aria-label="缩小歌词">-</button>
+        </div>
+      </div>
     </section>
   </div>
   <div class="play-controls">
@@ -1070,6 +1124,12 @@
   </div>
 </div>
 <audio id="audio"></audio>
+<div class="context-menu hidden" id="customContextMenu" role="menu">
+  <button type="button" class="context-menu-item" id="favOtherPlatformItem" role="menuitem" onclick="favoriteToOtherPlatformFromMenu()">
+    <morph-icon data-icon="heart" data-size="15" data-stroke="1.9"></morph-icon>
+    <span data-i18n="收藏到另一平台">收藏到另一平台</span>
+  </button>
+</div>
 <div id="toast" class="toast hidden"></div>
 <div id="infoTipPop" class="info-tip-global" role="tooltip"></div>
 <script src="i18n.js"></script>

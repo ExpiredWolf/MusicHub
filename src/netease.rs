@@ -963,7 +963,7 @@ const NE_QUALITY_LADDER: &[&str] = &["jymaster", "sky", "jyeffect", "hires", "lo
 
 fn ne_quality_chain(requested: &str) -> Vec<&'static str> {
     let mut chain: Vec<&'static str> = Vec::new();
-    // "default" (默认 / 最高质量): start from the highest ladder entry and let
+    // Legacy "default" (and empty values) start from the highest tier and let
     // the server's actual delivery + automatic fallback decide.
     let requested = if requested == "default" || requested.trim().is_empty() { "jymaster" } else { requested };
     if requested == "dolby" {

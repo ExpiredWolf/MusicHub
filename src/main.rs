@@ -1087,15 +1087,15 @@ fn known_music_dir() -> PathBuf {
 }
 
 fn default_netease_dir() -> String {
-    known_music_dir().join("Music_Hub").join("Netease_Download").to_string_lossy().to_string()
+    known_music_dir().join("Netease").to_string_lossy().to_string()
 }
 
 fn default_qq_dir() -> String {
-    known_music_dir().join("Music_Hub").join("QQ_Music_Download").to_string_lossy().to_string()
+    known_music_dir().join("QQMusic").to_string_lossy().to_string()
 }
 
 fn default_mv_dir() -> String {
-    known_music_dir().join("Music_Hub").join("MV_Download").to_string_lossy().to_string()
+    known_music_dir().join("MV").to_string_lossy().to_string()
 }
 
 /// Previous default folders. Kept only to migrate existing settings that still
@@ -1141,6 +1141,10 @@ fn migrate_dir_files(old: &str, new: &str) {
 /// Move files downloaded into the old hard-coded default folders to the real
 /// system Music folder defaults (best effort, runs in a background thread).
 fn migrate_previous_default_downloads() {
+    let hub = known_music_dir().join("Music_Hub");
+    migrate_dir_files(&hub.join("Netease_Download").to_string_lossy(), &default_netease_dir());
+    migrate_dir_files(&hub.join("QQ_Music_Download").to_string_lossy(), &default_qq_dir());
+    migrate_dir_files(&hub.join("MV_Download").to_string_lossy(), &default_mv_dir());
     migrate_dir_files(&previous_default_netease_dir(), &default_netease_dir());
     migrate_dir_files(&previous_default_qq_dir(), &default_qq_dir());
 }
@@ -1386,7 +1390,8 @@ fn qq_quality_display(code: &str) -> String {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
-    /// "default" (默认 / 最高质量，服务器下发为准) or a platform quality tier.
+    /// Platform quality tier, highest first (default: jymaster for NetEase,
+    /// AI00 for QQ); legacy "default" values migrate to the highest tier.
     netease_quality: String,
     qq_quality: String,
     /// Global text-metadata toggle (title/artist/album/comment).  Independent
@@ -1404,14 +1409,16 @@ struct Settings {
     /// Cover side limit when hq_cover is off: 500 (default) or 300 (device preset);
     /// 0 means presets request no cover at all.
     cover_limit: u32,
-    /// "original" | "stereo" (≤ 2 ch) | "mono"
+    /// Download/convert channel handling: "original" | "stereo" | "mono".
     channels: String,
+    /// Repair channel handling: "highest" | "original" | "stereo" | "mono".
+    repair_channels: String,
     /// Global lyrics settings (shared by NetEase Cloud Music and QQ Music).
     lyrics_sidecar: bool,
     lyrics_embed: bool,
     /// "classic" (server format) | "standard" (bilingual standard) | "none" (original only)
     lyrics_translation: String,
-    /// Last applied device preset: "default" | "mp3" | "pen"
+    /// Last applied device preset: "original" | "mp3" | "pen" | "bbk"
     device_preset: String,
     /// "system" | "dark" | "light"
     theme: String,
@@ -1425,6 +1432,8 @@ struct Settings {
     quality_rev: u32,
     /// One-time migration revision for language (2 = v1.0.46 auto language).
     language_rev: u32,
+    /// One-time migration revision for v1.1.19 default values (2 = applied).
+    defaults_rev: u32,
     netease_dir: String,
     qq_dir: String,
     netease_naming: String,
@@ -1462,7 +1471,8 @@ struct Settings {
     /// Repair match mode: "exact" (ID or exact song name only) or "fuzzy"
     /// (near song names may be accepted when no exact match exists).
     repair_match_mode: String,
-    /// Platform-specific repair download qualities (both default to "default").
+    /// Platform-specific repair download qualities (default "original" = keep
+    /// the source audio without re-downloading; otherwise a platform quality).
     repair_quality_ne: String,
     repair_quality_qq: String,
     /// Dedicated output directory for Repair (ignored while overwriting; blank = source folder).
@@ -1474,23 +1484,25 @@ fn default_naming() -> String { "{title} - {artist}".into() }
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            netease_quality: "default".into(),
-            qq_quality: "default".into(),
+            netease_quality: NE_HIGHEST_QUALITY.into(),
+            qq_quality: QQ_HIGHEST_QUALITY.into(),
             metadata_write: true,
             write_cover: true,
             repair_cover: true,
-            hq_cover: false,
+            hq_cover: true,
             cover_limit: tagger::COVER_MAX_SIDE,
             channels: "original".into(),
+            repair_channels: "original".into(),
             lyrics_sidecar: true,
-            lyrics_embed: false,
-            lyrics_translation: "none".into(),
-            device_preset: "default".into(),
+            lyrics_embed: true,
+            lyrics_translation: "standard".into(),
+            device_preset: "original".into(),
             theme: "system".into(),
-            progressive_cover: true,
+            progressive_cover: false,
             rounded_covers: true,
             quality_rev: 2,
             language_rev: 2,
+            defaults_rev: 2,
             netease_dir: default_netease_dir(),
             qq_dir: default_qq_dir(),
             netease_naming: default_naming(),
@@ -1502,36 +1514,39 @@ impl Default for Settings {
             language: "auto".into(),
             coverflow_lyrics: "auto".into(),
             spectrum_enabled: true,
-            liquid_glass: true,
+            liquid_glass: false,
             ui_animations: true,
             show_lyric_translation: true,
-            auto_number: false,
-            delete_file_on_record_remove: true,
+            auto_number: true,
+            delete_file_on_record_remove: false,
             convert_format: "mp3".into(),
-            convert_sample_rate: "source".into(),
-            convert_bitrate: "source".into(),
-            convert_channels: "original".into(),
+            convert_sample_rate: "44100".into(),
+            convert_bitrate: "320".into(),
+            convert_channels: "stereo".into(),
             convert_keep_metadata: true,
             convert_keep_cover: true,
             convert_keep_lyrics_file: true,
             convert_keep_lyrics_embed: true,
-            convert_overwrite_original: false,
+            convert_overwrite_original: true,
             convert_output_dir: String::new(),
             repair_upgrade_audio: false,
-            repair_overwrite_original: false,
+            repair_overwrite_original: true,
             repair_match_mode: "exact".into(),
-            repair_quality_ne: "default".into(),
-            repair_quality_qq: "default".into(),
+            repair_quality_ne: "original".into(),
+            repair_quality_qq: "original".into(),
             repair_output_dir: String::new(),
         }
     }
 }
 
+const NE_HIGHEST_QUALITY: &str = "jymaster";
+const QQ_HIGHEST_QUALITY: &str = "AI00";
+/// Platform quality tiers, highest first.
 const NE_QUALITY_VALUES: &[&str] = &[
-    "default", "standard", "exhigh", "lossless", "hires", "jyeffect", "sky", "jymaster", "dolby",
+    "jymaster", "dolby", "sky", "jyeffect", "hires", "lossless", "exhigh", "standard",
 ];
 const QQ_QUALITY_VALUES: &[&str] = &[
-    "default", "AI00", "Q000", "Q001", "Q003", "DT03", "D004", "TL01", "F000",
+    "AI00", "Q003", "Q001", "DT03", "Q000", "D004", "TL01", "F000",
     "O801", "O800", "O600", "O400", "M800", "M500", "C600", "C400", "C200",
 ];
 
@@ -1546,24 +1561,55 @@ fn resolve_cover_plan(cover_enabled: bool, hq_cover: bool, cover_limit: u32) -> 
     Some(cap)
 }
 
+/// Map the Repair channel option to an FFmpeg channel limit.
+/// - "highest": keep the channel layout of the selected download quality unchanged.
+/// - "original": match the input file's channel count; mono/stereo are enforced
+///   exactly and >2-channel layouts fall back naturally (degrade) when the
+///   downloaded stream has fewer channels.
+/// - "stereo" / "mono": explicit limits.
+fn repair_channel_limit(setting: &str, src_channels: Option<u32>) -> media::ChannelLimit {
+    match setting {
+        "highest" => media::ChannelLimit::Original,
+        "stereo" => media::ChannelLimit::Stereo,
+        "mono" => media::ChannelLimit::Mono,
+        "original" => match src_channels {
+            Some(1) => media::ChannelLimit::Mono,
+            Some(2) => media::ChannelLimit::Stereo,
+            _ => media::ChannelLimit::Original,
+        },
+        _ => media::ChannelLimit::Original,
+    }
+}
+
+/// Decode any cover image format supported by the app (JPEG/PNG/WebP/GIF)
+/// and re-encode it as a lossless PNG for the Save Cover export.
+fn convert_cover_bytes_to_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("封面图片解码失败: {e}"))?;
+    let mut png_bytes: Vec<u8> = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .map_err(|e| format!("转换 PNG 失败: {e}"))?;
+    Ok(png_bytes)
+}
+
 fn validate_settings(s: &mut Settings) -> bool {
     let mut changed = false;
-    if !NE_QUALITY_VALUES.contains(&s.netease_quality.as_str()) { s.netease_quality = "default".into(); changed = true; }
-    if !QQ_QUALITY_VALUES.contains(&s.qq_quality.as_str()) { s.qq_quality = "default".into(); changed = true; }
+    if !NE_QUALITY_VALUES.contains(&s.netease_quality.as_str()) { s.netease_quality = NE_HIGHEST_QUALITY.into(); changed = true; }
+    if !QQ_QUALITY_VALUES.contains(&s.qq_quality.as_str()) { s.qq_quality = QQ_HIGHEST_QUALITY.into(); changed = true; }
     if !matches!(s.channels.as_str(), "original" | "stereo" | "mono") { s.channels = "original".into(); changed = true; }
-    if !matches!(s.lyrics_translation.as_str(), "classic" | "standard" | "none") { s.lyrics_translation = "none".into(); changed = true; }
+    if !matches!(s.repair_channels.as_str(), "highest" | "original" | "stereo" | "mono") { s.repair_channels = "original".into(); changed = true; }
+    if !matches!(s.lyrics_translation.as_str(), "classic" | "standard" | "none") { s.lyrics_translation = "standard".into(); changed = true; }
     if !matches!(s.theme.as_str(), "system" | "dark" | "light") { s.theme = "system".into(); changed = true; }
-    if !matches!(s.device_preset.as_str(), "default" | "mp3" | "pen" | "bbk") { s.device_preset = "default".into(); changed = true; }
+    if !matches!(s.device_preset.as_str(), "original" | "mp3" | "pen" | "bbk") { s.device_preset = "original".into(); changed = true; }
     if !matches!(s.cover_limit, 0 | 300 | 500) { s.cover_limit = tagger::COVER_MAX_SIDE; changed = true; }
     if !matches!(s.coverflow_lyrics.as_str(), "auto" | "on" | "off") { s.coverflow_lyrics = "auto".into(); changed = true; }
     if !matches!(s.language.as_str(), "auto" | "zh" | "zh-Hant" | "en") { s.language = "auto".into(); changed = true; }
     if !matches!(s.convert_format.as_str(), "mp3" | "flac" | "m4a" | "ogg" | "wav") { s.convert_format = "mp3".into(); changed = true; }
-    if !matches!(s.convert_sample_rate.as_str(), "source" | "32000" | "44100" | "48000" | "96000" | "192000") { s.convert_sample_rate = "source".into(); changed = true; }
-    if !matches!(s.convert_bitrate.as_str(), "source" | "128" | "160" | "192" | "256" | "320") { s.convert_bitrate = "source".into(); changed = true; }
-    if !matches!(s.convert_channels.as_str(), "original" | "stereo" | "mono") { s.convert_channels = "original".into(); changed = true; }
+    if !matches!(s.convert_sample_rate.as_str(), "source" | "32000" | "44100" | "48000" | "96000" | "192000") { s.convert_sample_rate = "44100".into(); changed = true; }
+    if !matches!(s.convert_bitrate.as_str(), "source" | "128" | "160" | "192" | "256" | "320") { s.convert_bitrate = "320".into(); changed = true; }
+    if !matches!(s.convert_channels.as_str(), "original" | "stereo" | "mono") { s.convert_channels = "stereo".into(); changed = true; }
     if !matches!(s.repair_match_mode.as_str(), "exact" | "fuzzy") { s.repair_match_mode = "exact".into(); changed = true; }
-    if !NE_QUALITY_VALUES.contains(&s.repair_quality_ne.as_str()) { s.repair_quality_ne = "default".into(); changed = true; }
-    if !QQ_QUALITY_VALUES.contains(&s.repair_quality_qq.as_str()) { s.repair_quality_qq = "default".into(); changed = true; }
+    if s.repair_quality_ne != "original" && !NE_QUALITY_VALUES.contains(&s.repair_quality_ne.as_str()) { s.repair_quality_ne = "original".into(); changed = true; }
+    if s.repair_quality_qq != "original" && !QQ_QUALITY_VALUES.contains(&s.repair_quality_qq.as_str()) { s.repair_quality_qq = "original".into(); changed = true; }
     if s.quality_rev < 2 { s.quality_rev = 2; changed = true; }
     if s.language_rev < 2 { s.language_rev = 2; changed = true; }
     changed
@@ -1589,21 +1635,57 @@ fn load_settings() -> Settings {
                     changed = true;
                 }
                 if !o.contains_key("lyrics_embed") {
-                    let val = combined(flag(o, "netease_embed_lyrics"), flag(o, "qq_embed_lyrics"), false);
+                    let val = combined(flag(o, "netease_embed_lyrics"), flag(o, "qq_embed_lyrics"), true);
                     o.insert("lyrics_embed".into(), json!(val));
                     changed = true;
                 }
                 if !o.contains_key("lyrics_translation") {
-                    o.insert("lyrics_translation".into(), json!("none"));
+                    o.insert("lyrics_translation".into(), json!("standard"));
                     changed = true;
                 } else {
-                    let old = o.get("lyrics_translation").and_then(|x| x.as_str()).unwrap_or("none").to_string();
+                    let old = o.get("lyrics_translation").and_then(|x| x.as_str()).unwrap_or("standard").to_string();
                     let mapped = match old.as_str() {
                         "keep" => "standard",
                         "classic" | "standard" | "none" => old.as_str(),
-                        _ => "none",
+                        _ => "standard",
                     };
                     if mapped != old { o.insert("lyrics_translation".into(), json!(mapped)); changed = true; }
+                }
+                // One-time migration to the v1.1.19 defaults for repair/convert,
+                // lyrics, cover and appearance toggles.  Saved download folders,
+                // naming templates, accounts and unrelated preferences are kept.
+                let defaults_rev = o.get("defaults_rev").and_then(|x| x.as_u64()).unwrap_or(0);
+                if defaults_rev < 2 {
+                    let d = Settings::default();
+                    for (k, val) in [
+                        ("netease_quality", json!(d.netease_quality)),
+                        ("qq_quality", json!(d.qq_quality)),
+                        ("hq_cover", json!(d.hq_cover)),
+                        ("write_cover", json!(d.write_cover)),
+                        ("repair_cover", json!(d.repair_cover)),
+                        ("repair_channels", json!(d.repair_channels)),
+                        ("channels", json!(d.channels)),
+                        ("lyrics_sidecar", json!(d.lyrics_sidecar)),
+                        ("lyrics_embed", json!(d.lyrics_embed)),
+                        ("lyrics_translation", json!(d.lyrics_translation)),
+                        ("device_preset", json!(d.device_preset)),
+                        ("progressive_cover", json!(d.progressive_cover)),
+                        ("liquid_glass", json!(d.liquid_glass)),
+                        ("auto_number", json!(d.auto_number)),
+                        ("delete_file_on_record_remove", json!(d.delete_file_on_record_remove)),
+                        ("convert_sample_rate", json!(d.convert_sample_rate)),
+                        ("convert_bitrate", json!(d.convert_bitrate)),
+                        ("convert_channels", json!(d.convert_channels)),
+                        ("convert_overwrite_original", json!(d.convert_overwrite_original)),
+                        ("repair_overwrite_original", json!(d.repair_overwrite_original)),
+                        ("repair_quality_ne", json!(d.repair_quality_ne)),
+                        ("repair_quality_qq", json!(d.repair_quality_qq)),
+                        ("repair_match_mode", json!(d.repair_match_mode)),
+                    ] {
+                        o.insert(k.into(), val);
+                    }
+                    o.insert("defaults_rev".into(), json!(2));
+                    changed = true;
                 }
                 // Global metadata toggle (replaces per-platform metadata flags).
                 if !o.contains_key("metadata_write") {
@@ -1616,12 +1698,12 @@ fn load_settings() -> Settings {
                 // One-time reset: all saved quality choices become the default option.
                 let rev = o.get("quality_rev").and_then(|x| x.as_u64()).unwrap_or(1);
                 if rev < 2 {
-                    o.insert("netease_quality".into(), json!("default"));
-                    o.insert("qq_quality".into(), json!("default"));
+                    o.insert("netease_quality".into(), json!(NE_HIGHEST_QUALITY));
+                    o.insert("qq_quality".into(), json!(QQ_HIGHEST_QUALITY));
                     o.insert("quality_rev".into(), json!(2));
                     changed = true;
                 }
-                if !o.contains_key("hq_cover") { o.insert("hq_cover".into(), json!(false)); changed = true; }
+                if !o.contains_key("hq_cover") { o.insert("hq_cover".into(), json!(true)); changed = true; }
                 if !o.contains_key("cover_limit") { o.insert("cover_limit".into(), json!(tagger::COVER_MAX_SIDE)); changed = true; }
                 // One-time migration: the separate cover toggles (download /
                 // repair) inherit the old effective cover behaviour (cover was
@@ -1629,7 +1711,7 @@ fn load_settings() -> Settings {
                 // existed or HQ cover was on).  Existing explicit values stay.
                 if !o.contains_key("write_cover") || !o.contains_key("repair_cover") {
                     let meta = o.get("metadata_write").and_then(|x| x.as_bool()).unwrap_or(true);
-                    let hq = o.get("hq_cover").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let hq = o.get("hq_cover").and_then(|x| x.as_bool()).unwrap_or(true);
                     let lim = o.get("cover_limit").and_then(|x| x.as_u64()).unwrap_or(tagger::COVER_MAX_SIDE as u64);
                     let old_cover = meta && (hq || lim > 0);
                     if !o.contains_key("write_cover") {
@@ -1642,15 +1724,16 @@ fn load_settings() -> Settings {
                     }
                 }
                 if !o.contains_key("channels") { o.insert("channels".into(), json!("original")); changed = true; }
-                if !o.contains_key("device_preset") { o.insert("device_preset".into(), json!("default")); changed = true; }
+                if !o.contains_key("repair_channels") { o.insert("repair_channels".into(), json!("original")); changed = true; }
+                if !o.contains_key("device_preset") { o.insert("device_preset".into(), json!("original")); changed = true; }
                 if !o.contains_key("theme") { o.insert("theme".into(), json!("system")); changed = true; }
-                if !o.contains_key("progressive_cover") { o.insert("progressive_cover".into(), json!(true)); changed = true; }
+                if !o.contains_key("progressive_cover") { o.insert("progressive_cover".into(), json!(false)); changed = true; }
                 if !o.contains_key("rounded_covers") { o.insert("rounded_covers".into(), json!(true)); changed = true; }
-                if !o.contains_key("delete_file_on_record_remove") { o.insert("delete_file_on_record_remove".into(), json!(true)); changed = true; }
+                if !o.contains_key("delete_file_on_record_remove") { o.insert("delete_file_on_record_remove".into(), json!(false)); changed = true; }
                 if !o.contains_key("convert_format") { o.insert("convert_format".into(), json!("mp3")); changed = true; }
-                if !o.contains_key("convert_sample_rate") { o.insert("convert_sample_rate".into(), json!("source")); changed = true; }
-                if !o.contains_key("convert_bitrate") { o.insert("convert_bitrate".into(), json!("source")); changed = true; }
-                if !o.contains_key("convert_channels") { o.insert("convert_channels".into(), json!("original")); changed = true; }
+                if !o.contains_key("convert_sample_rate") { o.insert("convert_sample_rate".into(), json!("44100")); changed = true; }
+                if !o.contains_key("convert_bitrate") { o.insert("convert_bitrate".into(), json!("320")); changed = true; }
+                if !o.contains_key("convert_channels") { o.insert("convert_channels".into(), json!("stereo")); changed = true; }
                 if !o.contains_key("convert_keep_metadata") { o.insert("convert_keep_metadata".into(), json!(true)); changed = true; }
                 if !o.contains_key("convert_keep_cover") { o.insert("convert_keep_cover".into(), json!(true)); changed = true; }
                 if !o.contains_key("convert_keep_lyrics_file") {
@@ -1662,14 +1745,14 @@ fn load_settings() -> Settings {
                     o.insert("convert_keep_lyrics_embed".into(), json!(v)); changed = true;
                 }
                 if o.remove("convert_keep_lyrics").is_some() { changed = true; }
-                if !o.contains_key("convert_overwrite_original") { o.insert("convert_overwrite_original".into(), json!(false)); changed = true; }
+                if !o.contains_key("convert_overwrite_original") { o.insert("convert_overwrite_original".into(), json!(true)); changed = true; }
                 if !o.contains_key("convert_output_dir") { o.insert("convert_output_dir".into(), json!("")); changed = true; }
                 if !o.contains_key("repair_upgrade_audio") { o.insert("repair_upgrade_audio".into(), json!(false)); changed = true; }
-                if !o.contains_key("repair_overwrite_original") { o.insert("repair_overwrite_original".into(), json!(false)); changed = true; }
+                if !o.contains_key("repair_overwrite_original") { o.insert("repair_overwrite_original".into(), json!(true)); changed = true; }
                 if !o.contains_key("repair_match_mode") { o.insert("repair_match_mode".into(), json!("exact")); changed = true; }
-                // v1.1.17: Repair quality is split per platform and both reset to the default (highest) choice.
-                if !o.contains_key("repair_quality_ne") { o.insert("repair_quality_ne".into(), json!("default")); changed = true; }
-                if !o.contains_key("repair_quality_qq") { o.insert("repair_quality_qq".into(), json!("default")); changed = true; }
+                // Repair quality defaults to "original" (keep existing audio, no re-download).
+                if !o.contains_key("repair_quality_ne") { o.insert("repair_quality_ne".into(), json!("original")); changed = true; }
+                if !o.contains_key("repair_quality_qq") { o.insert("repair_quality_qq".into(), json!("original")); changed = true; }
                 if o.remove("repair_quality").is_some() { changed = true; }
                 if !o.contains_key("repair_output_dir") { o.insert("repair_output_dir".into(), json!("")); changed = true; }
                 // One-time migration: existing saved language choices switch to
@@ -1685,13 +1768,20 @@ fn load_settings() -> Settings {
         })
         .unwrap_or_default();
     if validate_settings(&mut s) { changed = true; }
-    // Migrate old default folders to the new Music_Hub defaults under the
-    // real Windows Music known folder. Custom paths chosen by the user are
+    // Migrate old default folders (Music_Hub/*) to the new Music folder
+    // defaults (Netease / QQMusic / MV). Custom paths chosen by the user are
     // preserved.
     let new_ne = default_netease_dir();
     let new_qq = default_qq_dir();
-    let old_ne_dirs = [legacy_netease_dir(), previous_default_netease_dir()];
-    let old_qq_dirs = [legacy_qq_dir(), previous_default_qq_dir()];
+    let hub = known_music_dir().join("Music_Hub");
+    let old_ne_dirs = [
+        legacy_netease_dir(), previous_default_netease_dir(),
+        hub.join("Netease_Download").to_string_lossy().to_string(),
+    ];
+    let old_qq_dirs = [
+        legacy_qq_dir(), previous_default_qq_dir(),
+        hub.join("QQ_Music_Download").to_string_lossy().to_string(),
+    ];
     if s.netease_dir.trim().is_empty() || old_ne_dirs.iter().any(|d| same_dir(&s.netease_dir, d)) {
         s.netease_dir = new_ne.clone(); changed = true;
     }
@@ -1705,10 +1795,14 @@ fn load_settings() -> Settings {
         if s.qq_last_valid_dir != new_qq { s.qq_last_valid_dir = new_qq; changed = true; }
     }
     let new_mv = default_mv_dir();
-    if s.mv_dir.trim().is_empty() {
+    let old_mv_dirs = [
+        previous_default_netease_dir().replace("Netease_Download", "MV_Download"),
+        hub.join("MV_Download").to_string_lossy().to_string(),
+    ];
+    if s.mv_dir.trim().is_empty() || old_mv_dirs.iter().any(|d| same_dir(&s.mv_dir, d)) {
         if s.mv_dir != new_mv { s.mv_dir = new_mv.clone(); changed = true; }
     }
-    if s.mv_last_valid_dir.trim().is_empty() {
+    if s.mv_last_valid_dir.trim().is_empty() || old_mv_dirs.iter().any(|d| same_dir(&s.mv_last_valid_dir, d)) {
         if s.mv_last_valid_dir != new_mv { s.mv_last_valid_dir = new_mv; changed = true; }
     }
     if changed { let _ = persist_settings(&s); }
@@ -2109,6 +2203,17 @@ fn save_settings(mut settings: Settings) -> Result<Settings, String> {
     Ok(settings)
 }
 
+#[tauri::command]
+fn reset_settings() -> Result<Settings, String> {
+    let mut s = Settings::default();
+    validate_settings(&mut s);
+    let _ = std::fs::create_dir_all(s.netease_dir.trim());
+    let _ = std::fs::create_dir_all(s.qq_dir.trim());
+    let _ = std::fs::create_dir_all(s.mv_dir.trim());
+    persist_settings(&s)?;
+    Ok(s)
+}
+
 static ACTIVE_DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
 static HOLD_COUNT: AtomicUsize = AtomicUsize::new(0);
 static FORCE_CLOSE: AtomicBool = AtomicBool::new(false);
@@ -2420,6 +2525,87 @@ fn show_cookie_file_dialog(owner_raw: Option<isize>, mode: CookieDialogMode) -> 
             }
         }
     })
+}
+
+/// Show a Windows Save dialog for exporting the current cover image.
+fn show_save_image_dialog(owner_raw: Option<isize>, default_name: String, ext: String, kind: String) -> Result<Option<String>, String> {
+    use windows::core::{IUnknown, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FileSaveDialog, IFileSaveDialog, IShellItem, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+        FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH,
+    };
+    const CANCELLED: u32 = 0x800704C7;
+    run_sta_dialog(move || {
+        let owner = owner_raw.map(|v| HWND(v as *mut core::ffi::c_void));
+        let filter_name = wide_null(&format!("{} 图片 (*.{})", kind, ext));
+        let filter_spec = wide_null(&format!("*.{}", ext));
+        let all_name = wide_null("所有文件 (*.*)");
+        let all_spec = wide_null("*.*");
+        let filters = [
+            COMDLG_FILTERSPEC { pszName: PCWSTR(filter_name.as_ptr()), pszSpec: PCWSTR(filter_spec.as_ptr()) },
+            COMDLG_FILTERSPEC { pszName: PCWSTR(all_name.as_ptr()), pszSpec: PCWSTR(all_spec.as_ptr()) },
+        ];
+        let title = wide_null("保存封面图片");
+        let ok_label = wide_null("保存");
+        let file_label = wide_null("文件名");
+        let default_ext = wide_null(&ext);
+        let default_file = wide_null(&default_name);
+        unsafe {
+            let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None::<&IUnknown>, CLSCTX_INPROC_SERVER)
+                .map_err(|e| format!("无法打开保存窗口: {e}"))?;
+            let opts = dialog.GetOptions().unwrap_or_default();
+            dialog.SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR)
+                .map_err(|e| format!("无法初始化保存窗口: {e}"))?;
+            dialog.SetFileTypes(&filters).map_err(|e| format!("无法设置文件类型: {e}"))?;
+            let _ = dialog.SetFileTypeIndex(1);
+            let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
+            let _ = dialog.SetOkButtonLabel(PCWSTR(ok_label.as_ptr()));
+            let _ = dialog.SetFileNameLabel(PCWSTR(file_label.as_ptr()));
+            let _ = dialog.SetDefaultExtension(PCWSTR(default_ext.as_ptr()));
+            let _ = dialog.SetFileName(PCWSTR(default_file.as_ptr()));
+            match dialog.Show(owner) {
+                Ok(()) => {}
+                Err(e) if e.code().0 as u32 == CANCELLED => return Ok(None),
+                Err(e) => return Err(format!("保存窗口失败: {e}")),
+            }
+            let item: IShellItem = dialog.GetResult().map_err(|e| format!("无法获取保存位置: {e}"))?;
+            let display = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| format!("无法获取保存路径: {e}"))?;
+            let path = display.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(display.0 as *const core::ffi::c_void));
+            if path.trim().is_empty() { return Err("保存路径为空".into()); }
+            Ok(Some(path))
+        }
+    })
+}
+
+fn sanitize_cover_stem(title: Option<String>, artist: Option<String>) -> String {
+    let t = title.unwrap_or_default();
+    let a = artist.unwrap_or_default();
+    let t = t.trim();
+    let a = a.trim();
+    let raw = if !t.is_empty() && !a.is_empty() {
+        format!("{t} - {a}")
+    } else if !t.is_empty() {
+        t.to_string()
+    } else if !a.is_empty() {
+        a.to_string()
+    } else {
+        "cover".to_string()
+    };
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+            out.push('_');
+        } else {
+            out.push(ch);
+        }
+    }
+    let cleaned = out.trim().trim_end_matches(|c: char| c == '.' || c == ' ');
+    let limited: String = cleaned.chars().take(120).collect();
+    if limited.is_empty() { "cover".to_string() } else { limited }
 }
 
 /// Show the modern Windows Explorer folder picker (used by the settings page
@@ -4159,6 +4345,41 @@ async fn get_rich_lyrics(state: State<'_, AppState>, source: String, key: String
 }
 
 #[tauri::command]
+async fn save_cover_image(app: AppHandle, state: State<'_, AppState>, url: String, title: Option<String>, artist: Option<String>) -> Result<Option<String>, String> {
+    let url = url.trim().to_string();
+    if url.is_empty() { return Err("图片地址为空".into()); }
+    let bytes: Vec<u8> = if let Some(rest) = url.strip_prefix("data:") {
+        let b64 = rest.split_once(',').map(|(_, b)| b).unwrap_or("");
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| format!("图片数据解析失败: {e}"))?
+    } else {
+        let builder = state.client.get(&url)
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+        let resp = netease::send_retry(builder, "获取封面图片失败").await?;
+        if !resp.status().is_success() {
+            return Err(format!("获取封面图片失败: HTTP {}", resp.status()));
+        }
+        resp.bytes().await.map_err(|e| format!("读取封面图片失败: {e}"))?.to_vec()
+    };
+    if bytes.is_empty() { return Err("封面图片为空".into()); }
+    if bytes.len() > 48 * 1024 * 1024 { return Err("封面图片过大".into()); }
+    // Always decode at the highest available source resolution and export PNG.
+    let png_bytes = convert_cover_bytes_to_png(&bytes)?;
+    let stem = sanitize_cover_stem(title, artist);
+    let default_name = format!("{stem}.png");
+    let owner = main_window_owner_raw(&app);
+    let picked = tauri::async_runtime::spawn_blocking(move || show_save_image_dialog(owner, default_name, "png".into(), "PNG".into()))
+        .await.map_err(|e| format!("保存窗口线程异常: {e}"))??;
+    let Some(path) = picked else { return Ok(None); };
+    let mut path = std::path::PathBuf::from(path);
+    let already_png = path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("png")).unwrap_or(false);
+    if !already_png { path.set_extension("png"); }
+    std::fs::write(&path, &png_bytes).map_err(|e| format!("写入图片失败: {e}"))?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
 async fn fetch_cover(state: State<'_, AppState>, url: String) -> Result<String, String> {
     let url = url.trim();
     if url.is_empty() { return Err("无封面".into()); }
@@ -5887,7 +6108,15 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
     let want_sidecar = settings.lyrics_sidecar;
     let want_embed = settings.lyrics_embed;
     let translation_mode = lyrics::TranslationMode::from_setting(&settings.lyrics_translation);
-    let channel_limit = media::ChannelLimit::from_setting(&settings.channels);
+    // Repair channel rule: "highest" preserves the downloaded quality's native
+    // channels; "original" matches the input file's channel count (falling
+    // back naturally when the requested stream has fewer channels).
+    let src_channels = if settings.repair_channels == "original" {
+        media::ffmpeg_path().ok().and_then(|f| media::probe(&f, &src).ok()).map(|info| info.channels)
+    } else {
+        None
+    };
+    let channel_limit = repair_channel_limit(&settings.repair_channels, src_channels);
     let want_lyrics = want_sidecar || want_embed;
     let overwrite_original = settings.repair_overwrite_original;
     let src_parent = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
@@ -5918,17 +6147,23 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
             }
             let track = raw["no"].as_u64().map(|v| v as u32).filter(|v| *v > 0);
             let requested_quality = settings.repair_quality_ne.clone();
-            let url_info = netease::song_url_with_fallback(&state.client, song_id, &requested_quality, &cookie).await?;
-            let url = url_info["url"].as_str().unwrap_or("").to_string();
-            if url.is_empty() { return Err("无可用播放链接".into()); }
-            let actual_quality = url_info["level"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
-            let typ = url_info["type"].as_str().unwrap_or("").to_lowercase();
-            let ext = match typ.as_str() {
-                "flac" => "flac", "mp3" => "mp3", "m4a" => "m4a", "mp4" => "mp4",
-                "ogg" => "ogg", "av3a" => "av3a", _ => "bin",
-            }.to_string();
-            let original_label = netease_quality_display(&actual_quality, url_info["sr"].as_u64().unwrap_or(0) as u32, &typ);
-            let api_size = url_info["size"].as_u64().filter(|v| *v > 0);
+            let (url, actual_quality, ext, original_label, api_size) = if requested_quality.trim() == "original" {
+                let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_string().to_lowercase();
+                (String::new(), "original".to_string(), ext, "原始".to_string(), None)
+            } else {
+                let url_info = netease::song_url_with_fallback(&state.client, song_id, &requested_quality, &cookie).await?;
+                let url = url_info["url"].as_str().unwrap_or("").to_string();
+                if url.is_empty() { return Err("无可用播放链接".into()); }
+                let actual_quality = url_info["level"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
+                let typ = url_info["type"].as_str().unwrap_or("").to_lowercase();
+                let ext = match typ.as_str() {
+                    "flac" => "flac", "mp3" => "mp3", "m4a" => "m4a", "mp4" => "mp4",
+                    "ogg" => "ogg", "av3a" => "av3a", _ => "bin",
+                }.to_string();
+                let original_label = netease_quality_display(&actual_quality, url_info["sr"].as_u64().unwrap_or(0) as u32, &typ);
+                let api_size = url_info["size"].as_u64().filter(|v| *v > 0);
+                (url, actual_quality, ext, original_label, api_size)
+            };
             let mut lyric_text = String::new();
             if want_lyrics {
                 match netease::lyric(&state.client, song_id, &cookie).await {
@@ -5970,17 +6205,23 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
         RepairDetail::Qq { cred, mid, raw } => {
             let media_mid = raw["file"]["media_mid"].as_str().filter(|s| !s.is_empty()).unwrap_or(&mid).to_string();
             let requested_quality = settings.repair_quality_qq.clone();
-            let info = qqmusic::song_url_info_verified(&state.client, &cred, &mid, &media_mid, &requested_quality, false).await?;
-            let url = info["url"].as_str().unwrap_or("").to_string();
-            if url.is_empty() { return Err("无可用直链".into()); }
-            let actual_quality = info["quality"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
-            let ext = info["ext"].as_str().unwrap_or_else(|| qqmusic::quality_ext(&actual_quality)).to_string();
+            let (url, actual_quality, ext, expected_size, original_label) = if requested_quality.trim() == "original" {
+                let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("bin").to_string().to_lowercase();
+                (String::new(), "original".to_string(), ext, None, "原始".to_string())
+            } else {
+                let info = qqmusic::song_url_info_verified(&state.client, &cred, &mid, &media_mid, &requested_quality, false).await?;
+                let url = info["url"].as_str().unwrap_or("").to_string();
+                if url.is_empty() { return Err("无可用直链".into()); }
+                let actual_quality = info["quality"].as_str().filter(|s| !s.is_empty()).unwrap_or(&requested_quality).to_string();
+                let ext = info["ext"].as_str().unwrap_or_else(|| qqmusic::quality_ext(&actual_quality)).to_string();
+                let expected_size = qqmusic::expected_size(&raw, &actual_quality);
+                let original_label = qq_quality_display(&actual_quality);
+                (url, actual_quality, ext, expected_size, original_label)
+            };
             let title = raw["name"].as_str().filter(|s| !s.is_empty()).unwrap_or("未知歌曲").to_string();
             let artist = raw["singer"].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join("/")).unwrap_or_default();
             let album = raw["album"]["name"].as_str().filter(|s| !s.is_empty())
                 .or_else(|| raw["album"]["title"].as_str()).unwrap_or("").to_string();
-            let expected_size = qqmusic::expected_size(&raw, &actual_quality);
-            let original_label = qq_quality_display(&actual_quality);
             let mut lyric_text = String::new();
             if want_lyrics {
                 match qqmusic::lyric(&state.client, &cred, &mid).await {
@@ -6029,28 +6270,31 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
     let reg_key = task_key.clone().unwrap_or_else(|| format!("repair:{path}"));
     let mut ctl = DownloadCtl::register(&reg_key);
     let part = temp_output_path(&parent, &format!("{}.part", resolved.ext));
-    let refresh_spec = resolved.refresh.clone();
-    let mut refresh = move || -> DlUrlFuture {
-        let spec = refresh_spec.clone();
-        Box::pin(async move {
-            match spec {
-                RepairUrlRefresh::NetEase { client, cookie, song_id, quality } => {
-                    let info = netease::song_url_with_fallback(&client, song_id, &quality, &cookie).await?;
-                    let u = info["url"].as_str().unwrap_or("").to_string();
-                    if u.is_empty() { return Err("无可用播放链接".to_string()); }
-                    Ok((u, info["size"].as_u64().filter(|v| *v > 0)))
+    if resolved.url.trim().is_empty() {
+        // Repair quality "original": keep the source audio without re-downloading.
+        std::fs::copy(&src, &part).map_err(|e| format!("复制原音频失败: {e}"))?;
+    } else {
+        let refresh_spec = resolved.refresh.clone();
+        let mut refresh = move || -> DlUrlFuture {
+            let spec = refresh_spec.clone();
+            Box::pin(async move {
+                match spec {
+                    RepairUrlRefresh::NetEase { client, cookie, song_id, quality } => {
+                        let info = netease::song_url_with_fallback(&client, song_id, &quality, &cookie).await?;
+                        let u = info["url"].as_str().unwrap_or("").to_string();
+                        if u.is_empty() { return Err("无可用播放链接".to_string()); }
+                        Ok((u, info["size"].as_u64().filter(|v| *v > 0)))
+                    }
+                    RepairUrlRefresh::Qq { client, cred, mid, media_mid, quality, raw } => {
+                        let info = qqmusic::song_url_info_verified(&client, &cred, &mid, &media_mid, &quality, false).await?;
+                        let u = info["url"].as_str().unwrap_or("").to_string();
+                        if u.is_empty() { return Err("无可用直链".to_string()); }
+                        let q = info["quality"].as_str().unwrap_or(&quality).to_string();
+                        Ok((u, qqmusic::expected_size(&raw, &q)))
+                    }
                 }
-                RepairUrlRefresh::Qq { client, cred, mid, media_mid, quality, raw } => {
-                    let info = qqmusic::song_url_info_verified(&client, &cred, &mid, &media_mid, &quality, false).await?;
-                    let u = info["url"].as_str().unwrap_or("").to_string();
-                    if u.is_empty() { return Err("无可用直链".to_string()); }
-                    let q = info["quality"].as_str().unwrap_or(&quality).to_string();
-                    Ok((u, qqmusic::expected_size(&raw, &q)))
-                }
-            }
-        })
-    };
-    {
+            })
+        };
         let app_for_evt = app.clone();
         let evt_key = task_key.clone();
         let mut on_event = |ev: &DlEvent| {
@@ -6200,6 +6444,21 @@ fn main() {
                     let _ = window.set_size(tauri::LogicalSize::new(w, h));
                     let _ = window.center();
                 }
+                // Disable the WebView2 default context menu (Back / Refresh /
+                // Save as / Print / More tools) throughout the app.
+                #[cfg(windows)]
+                {
+                    let _ = window.with_webview(|webview| {
+                        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+                        unsafe {
+                            if let Ok(core) = webview.controller().CoreWebView2() {
+                                if let Ok(settings) = core.Settings() {
+                                    let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                                }
+                            }
+                        }
+                    });
+                }
                 if let Ok(hwnd) = window.hwnd() {
                     match init_smtc(windows::Win32::Foundation::HWND(hwnd.0), app.handle().clone()) {
                         Ok(controls) => {
@@ -6226,7 +6485,7 @@ fn main() {
             session_status, start_login, poll_login, logout,
             get_liked, get_playlists, get_ne_library, ne_set_like, get_playlist_tracks, get_daily, search_songs, resolve_song, resolve_link,
             search_albums, search_artists, album_detail, artist_detail,
-            download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, open_mv, get_mv_detail, download_mv, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
+            download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, open_mv, get_mv_detail, download_mv, save_settings, reset_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover, save_cover_image,
             begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, set_taskbar_progress, flash_taskbar, app_version, system_accent_color, system_language, pick_folder,
             delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file, fill_audio_id,
             qq_import, qq_status, qq_logout, qq_search, qq_daily, qq_liked, qq_set_like, qq_playlists, qq_playlist_tracks, qq_resolve, qq_download,
@@ -6288,9 +6547,15 @@ mod song_match_tests {
     }
 
     #[test]
-    fn repair_quality_is_platform_specific_and_defaults_to_highest() {
+    fn repair_quality_is_platform_specific_and_defaults_to_original() {
         let mut s = Settings::default();
-        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("default", "default"));
+        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("original", "original"));
+        assert_eq!((s.netease_quality.as_str(), s.qq_quality.as_str()), (NE_HIGHEST_QUALITY, QQ_HIGHEST_QUALITY));
+        assert_eq!(s.repair_channels.as_str(), "original");
+        assert_eq!(s.device_preset.as_str(), "original");
+        assert_eq!(s.lyrics_translation.as_str(), "standard");
+        assert!(s.lyrics_embed && s.hq_cover && s.auto_number && !s.progressive_cover && !s.liquid_glass);
+        assert!(!s.delete_file_on_record_remove);
         s.repair_quality_ne = "lossless".into();
         s.repair_quality_qq = "F000".into();
         assert!(!validate_settings(&mut s));
@@ -6298,9 +6563,49 @@ mod song_match_tests {
         s.repair_quality_ne = "F000".into(); // QQ code is not a valid NetEase quality
         s.repair_quality_qq = "lossless".into(); // NetEase code is not a valid QQ quality
         assert!(validate_settings(&mut s));
-        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("default", "default"));
-        assert!(s.convert_keep_lyrics_file && s.convert_keep_lyrics_embed && !s.convert_overwrite_original);
+        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("original", "original"));
+        // Legacy \"default\" values migrate to the new concrete defaults.
+        s.netease_quality = "default".into();
+        s.qq_quality = "default".into();
+        s.device_preset = "default".into();
+        s.repair_quality_ne = "default".into();
+        assert!(validate_settings(&mut s));
+        assert_eq!((s.netease_quality.as_str(), s.qq_quality.as_str()), (NE_HIGHEST_QUALITY, QQ_HIGHEST_QUALITY));
+        assert_eq!((s.device_preset.as_str(), s.repair_quality_ne.as_str()), ("original", "original"));
+        assert!(s.convert_keep_lyrics_file && s.convert_keep_lyrics_embed && s.convert_overwrite_original);
+        assert_eq!((s.convert_sample_rate.as_str(), s.convert_bitrate.as_str(), s.convert_channels.as_str()), ("44100", "320", "stereo"));
+        assert!(s.repair_overwrite_original);
         assert!(s.repair_output_dir.is_empty());
+    }
+
+    #[test]
+    fn repair_channel_mapping_matches_documented_semantics() {
+        assert_eq!(repair_channel_limit("highest", Some(1)), media::ChannelLimit::Original);
+        assert_eq!(repair_channel_limit("highest", Some(6)), media::ChannelLimit::Original);
+        assert_eq!(repair_channel_limit("original", Some(1)), media::ChannelLimit::Mono);
+        assert_eq!(repair_channel_limit("original", Some(2)), media::ChannelLimit::Stereo);
+        assert_eq!(repair_channel_limit("original", Some(6)), media::ChannelLimit::Original);
+        assert_eq!(repair_channel_limit("original", None), media::ChannelLimit::Original);
+        assert_eq!(repair_channel_limit("stereo", Some(6)), media::ChannelLimit::Stereo);
+        assert_eq!(repair_channel_limit("mono", Some(2)), media::ChannelLimit::Mono);
+    }
+
+    #[test]
+    fn saved_cover_export_is_always_png() {
+        // Encode a small test image as JPEG, then verify the export helper
+        // decodes it and produces a real PNG stream.
+        let mut jpeg: Vec<u8> = Vec::new();
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 3, image::Rgb([200, 40, 60])));
+        img.write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+        assert!(jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));
+        let png = convert_cover_bytes_to_png(&jpeg).unwrap();
+        assert!(png.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+        let decoded = image::load_from_memory(&png).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (4, 3));
+        // Invalid data fails cleanly instead of writing a broken file.
+        assert!(convert_cover_bytes_to_png(b"not an image").is_err());
+        assert_eq!(sanitize_cover_stem(Some("Song".into()), Some("Artist".into())), "Song - Artist");
+        assert_eq!(sanitize_cover_stem(Some("A/B:C?".into()), Some("D".into())), "A_B_C_ - D");
     }
 }
 
@@ -6377,7 +6682,7 @@ mod fuzzy_match_tests {
         assert!(login_available("MUSIC_U=abc", false));
         assert!(login_available("", true));
         let d = Settings::default();
-        assert!(serde_json::from_str::<Settings>("{}").unwrap().liquid_glass);
+        assert!(!serde_json::from_str::<Settings>("{}").unwrap().liquid_glass);
         assert!(serde_json::from_str::<Settings>("{}").unwrap().ui_animations);
         assert!(serde_json::from_str::<Settings>("{}").unwrap().show_lyric_translation);
         let hidden: Settings = serde_json::from_str(r#"{"show_lyric_translation":false}"#).unwrap();
@@ -6388,7 +6693,8 @@ mod fuzzy_match_tests {
         assert_eq!(serde_json::to_value(flat).unwrap()["liquid_glass"], false);
         assert_eq!(d.repair_match_mode, "exact");
         assert!(d.metadata_write && d.write_cover && d.repair_cover);
-        assert!(!d.hq_cover && d.cover_limit == 500);
+        assert!(d.hq_cover && d.lyrics_embed && d.auto_number && d.repair_overwrite_original);
+        assert!(d.cover_limit == 500);
         // Independent cover toggles: disabling cover skips it even with HQ on;
         // HQ lifts the cap regardless of cover_limit (pen preset used to store 0).
         assert_eq!(resolve_cover_plan(true, false, 500), Some(500));
