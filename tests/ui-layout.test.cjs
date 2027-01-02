@@ -16,7 +16,8 @@ for (const id of ['hero', 'homeQuery', 'homeSearch', 'homeQueue', 'dailyList', '
   'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
   'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'setUiAnimations', 'playQualitySelect',
   'playMvBadge', 'playerMvBadge', 'setShowLyricTranslation',
-  'mvView', 'mvVideo', 'mvQuality', 'mvDownloadBtn', 'mvProgress', 'mvMessage', 'setMvDir']) {
+  'mvView', 'mvVideo', 'mvQuality', 'mvDownloadBtn', 'mvProgress', 'mvMessage', 'setMvDir',
+  'settingsTabs', 'settingsSubTabs', 'settingsNote', 'settingsGithub']) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.equal((html.match(new RegExp(`\\bid="${escaped}"`, 'g')) || []).length, 1, `${id} must exist once`);
 }
@@ -33,4 +34,20 @@ assert.match(css, /#playQualitySelect::picker\(select\)/);
 assert.match(css, /max-width:\s*420px/);
 assert.match(motion,/width:var\(--marker-width/);
 assert.doesNotMatch(motion,/scaleX\(var\(--marker-width/);
+const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+assert.match(mv,/prefers-reduced-motion/);
+assert.match(css,/#settingsSubTabs\s*\{[^}]*position:sticky/);
+assert.match(css,/#view-settings \.settings-chapter\s*\{/);
+assert.match(app,/function buildSettingsChapters\(/);
+for (const pattern of [
+  /reuse\(audio, 'audio', '音频'/,
+  /reuse\(metadata, 'metadata', '元数据'/,
+  /reuse\(lyrics, 'lyrics', '歌词'/,
+  /\{ key: 'download', label: '下载'/,
+  /reuse\(convert, 'convert', '转码'/,
+  /reuse\(repair, 'repair', '补全'/,
+  /reuse\(appearance, 'appearance', '界面与显示'/,
+  /\{ key: 'about', label: '关于'/,
+]) assert.match(app, pattern);
+assert.match(app, /settingsSubTabs/);
 console.log('workspace layout and core controls: ok');

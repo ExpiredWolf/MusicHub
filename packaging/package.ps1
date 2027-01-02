@@ -200,6 +200,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.1.12 优化长歌单加载和播放队列滚动，保留原始曲序和批量操作。
      v1.1.13 改进歌词译文对齐，新增播放页译文开关和官方 MV 入口。修正设置导航，重复启动直接激活原窗口，加强任务期间的电源保护。
      v1.1.14 MV 改为应用内播放与下载，支持画质切换和独立的 MV 保存位置。后台获取官方媒体流，经 FFmpeg 无损封装并校验音视频时间轴。
+     v1.1.15 设置页按功能树重排，顶部只显示一级分类，二级导航只显示当前分类的直接子级并随滚动跟随。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 

@@ -390,12 +390,13 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 .switch input:focus-visible + .switch-slider { outline: 2px solid var(--studio-accent-text); outline-offset: 3px; }
 
 /* A single scroll owner keeps the section rail aligned with the main view. */
-#view-settings.active { flex:none; width:100%; max-width:1160px; margin-inline:auto; padding-bottom:45vh; }
+#view-settings.active { --settings-tabs-h:43px; flex:none; width:100%; max-width:1160px; margin-inline:auto; padding-bottom:45vh; }
 #view-settings .settings-autosave-row { margin:0; }
 #settingsTabs {
   position:sticky; top:0; z-index:10; display:flex; flex:none; gap:20px;
-  overflow-x:auto; scrollbar-width:thin; background:var(--bg); box-shadow:0 -24px var(--bg),0 1px var(--border);
+  overflow-x:auto; scrollbar-width:none; background:var(--bg); box-shadow:0 -24px var(--bg),0 1px var(--border);
 }
+#settingsTabs::-webkit-scrollbar { display:none; }
 #settingsTabs button {
   position:relative; flex:none; padding:15px 0 12px; font-size:13px;
   color:var(--muted); font-weight:600; background:none; white-space:nowrap;
@@ -404,13 +405,36 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 #settingsTabs [aria-current]::after {
   content:""; position:absolute; inset:auto 0 0; height:3px; border-radius:2px; background:var(--studio-accent-text);
 }
-#view-settings .settings-group {
+/* Immediate children of the active top-level category. One compact row,
+   horizontally scrollable so deeper levels never leak into the navigation. */
+#settingsSubTabs {
+  position:sticky; top:var(--settings-tabs-h,43px); z-index:9; display:flex; align-items:center; gap:2px; flex:none;
+  height:36px; box-sizing:border-box; padding:0 1px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
+  background:var(--bg); box-shadow:0 1px var(--border);
+}
+#settingsSubTabs::-webkit-scrollbar { display:none; }
+#settingsSubTabs:empty { display:none; }
+#settingsSubTabs button {
+  flex:none; height:26px; padding:0 11px; border-radius:999px; font-size:12px; font-weight:550;
+  color:var(--muted); background:transparent; white-space:nowrap; transition:background-color .16s ease, color .16s ease;
+}
+#settingsSubTabs button:hover { color:var(--text); background:var(--studio-raised); }
+#settingsSubTabs button[aria-current] { color:var(--text); background:var(--studio-raised); font-weight:650; }
+#view-settings .settings-chapter {
   display:grid; grid-template-columns:minmax(116px,15%) minmax(0,1fr);
   align-items:start; gap:20px; padding:26px 0; margin:0; border-radius:0;
   background:transparent; box-shadow:inset 0 -1px var(--border);
 }
-#view-settings .settings-group > :only-child { grid-column:1/-1; }
+#view-settings .settings-chapter > :only-child { grid-column:1/-1; }
 #view-settings .settings-l2 { font-size:15px; line-height:1.6; }
+#view-settings .settings-chapter-title { margin:0; font-size:16px; font-weight:700; line-height:1.55; }
+#view-settings .settings-chapter > .settings-subhead { margin:0; align-items:flex-start; }
+#view-settings .settings-chapter-body { min-width:0; }
+#view-settings .settings-block { min-width:0; }
+#view-settings .settings-block + .settings-block { margin-top:22px; }
+#view-settings .settings-block-title { margin:0 0 6px; font-size:13.5px; }
+#view-settings .settings-block > .panel { margin-top:0 !important; }
+#view-settings .settings-block > .panel + .panel { margin-top:14px !important; }
 #view-settings .settings-group-body { min-width:0; padding:0; }
 #view-settings .settings-row { gap:14px; padding-block:11px; }
 #view-settings .settings-row:has(.option-group) { align-items:baseline; justify-content:flex-start; }
@@ -425,7 +449,8 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 .option-group label:hover, .option-group label:has(:checked) { color:var(--text); }
 .option-group label:has(:disabled) { opacity:.5; }
 @media(max-width:1000px) {
-  #view-settings .settings-group { grid-template-columns:minmax(0,1fr); gap:10px; }
+  #view-settings .settings-chapter { grid-template-columns:minmax(0,1fr); gap:10px; padding:22px 0; }
+  #view-settings .settings-chapter > .settings-l2 { margin-bottom:2px; }
   #view-settings .settings-row:has(.option-group) { flex-wrap:wrap; }
   #view-settings .settings-row:has(> .option-group) > :first-child, .option-group { flex-basis:100%; }
 }
