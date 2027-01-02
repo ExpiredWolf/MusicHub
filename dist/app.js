@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.15');
+  const display = formatAppVersion(v || '1.1.16');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -4072,10 +4072,6 @@ const reduceMotion = () => motionPreference.matches || state.settings?.ui_animat
 const scrollBehavior = () => reduceMotion() ? 'auto' : 'smooth';
 const settingsChapters = [];
 const optionGroups = new Map();
-function settingsLabelKey(node) {
-  if (!node) return '';
-  return (node.dataset && node.dataset.i18n) || node.textContent.trim();
-}
 function syncSettingsDependencies() {
   for (const [select,group] of optionGroups) {
     group.querySelectorAll('input').forEach((input,i) => {
@@ -4088,8 +4084,9 @@ function syncSettingsDependencies() {
   }
 }
 // Arrange the continuous settings page as the tree from the product spec:
-// 8 first-level categories; each has only its direct children in the sub-rail.
-// Existing controls are moved (never cloned), so ids, listeners and values stay intact.
+// 设置 → 下载, 转码, 补全, 界面与显示, 关于. 下载 contains 音频, 元数据, 歌词,
+// 命名与编号, 下载记录, 保存位置 and 设备预设. Existing controls are moved (never
+// cloned), so ids, listeners, saved values and option groups stay intact.
 function buildSettingsChapters() {
   const tree = document.querySelector('#view-settings .settings-tree');
   if (!tree || tree.dataset.chapterized === '1') return;
@@ -4098,87 +4095,63 @@ function buildSettingsChapters() {
   const naming = group('setAutoNumber'), records = group('setDeleteFileWithRecord'), locations = group('setNeDir'), preset = group('setDevicePreset');
   const convert = group('setConvertFormat'), repair = group('setRepairQuality');
   const theme = group('setTheme'), appearance = group('setLanguage');
-  const notePanel = $('settingsNote')?.closest('.panel');
-  const versionPanel = $('aboutVersion')?.closest('.panel');
   const githubPanel = $('settingsGithub');
+  const versionPanel = $('aboutVersion')?.closest('.panel');
+  const notePanel = $('settingsNote')?.closest('.panel');
   if (![audio, metadata, lyrics, naming, records, locations, preset, convert, repair, theme, appearance].every(Boolean)) return;
 
-  const rowOf = id => $(id)?.closest('.settings-row, .field, .settings-dir-block');
-  const rowChild = (key, id) => {
-    const target = rowOf(id);
-    return target ? { key, label: settingsLabelKey(target.querySelector('.settings-row-label, .field-label')), target } : null;
-  };
-  const rows = pairs => pairs.map(([key, id]) => rowChild(key, id)).filter(Boolean);
-  const reuse = (section, key, label, children) => {
+  const make = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+  const bodyOf = section => section.querySelector(':scope > .settings-group-body');
+  const chapterTitle = label => { const h = make('h3', 'settings-l2 settings-chapter-title'); h.dataset.i18n = label; h.textContent = tr(label); return h; };
+  const blockTitle = label => { const h = make('h4', 'settings-block-title'); h.dataset.i18n = label; h.textContent = tr(label); return h; };
+  const reuse = (section, key, label) => {
     section.className = 'settings-chapter';
     section.dataset.chapter = key;
     const h = section.querySelector('.settings-l2');
-    if (h) {
-      h.classList.add('settings-chapter-title');
-      if (label) { h.dataset.i18n = label; h.textContent = tr(label); }
-    }
+    if (h) { h.classList.add('settings-chapter-title'); h.dataset.i18n = label; h.textContent = tr(label); }
     const head = section.querySelector(':scope > .settings-subhead');
     if (head) head.classList.add('settings-chapter-head');
-    return { key, label, element: section, children: children.filter(Boolean) };
+    return { key, label, element: section };
   };
-  const make = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
-  const bodyOf = section => section.querySelector(':scope > .settings-group-body');
 
-  // 音频: 质量与格式 / 声道
-  const audioBody = bodyOf(audio);
-  const qualityHead = audioBody?.querySelector('.settings-subhead');
-  const audioChildren = [
-    qualityHead ? { key: 'audio-quality', label: settingsLabelKey(qualityHead.querySelector('.settings-l3')), target: qualityHead } : null,
-    rowChild('audio-channels', 'setChannels'),
-  ];
-
-  // 下载: 命名与编号 / 下载记录 / 保存位置 / 设备预设
+  // 下载: 音频 / 元数据 / 歌词 / 命名与编号 / 下载记录 / 保存位置 / 设备预设
   const download = make('section', 'settings-chapter');
   download.dataset.chapter = 'download';
-  const downloadTitle = make('h3', 'settings-l2 settings-chapter-title');
-  downloadTitle.dataset.i18n = '下载'; downloadTitle.textContent = tr('下载');
   const downloadBody = make('div', 'settings-group-body');
-  const makeBlock = (key, titleKey, src, withTitle = true) => {
+  const addBlock = (key, titleKey, src) => {
     const block = make('div', 'settings-block');
     block.dataset.child = key;
-    if (withTitle && titleKey) {
-      const h = make('h4', 'settings-l3 settings-block-title');
-      h.dataset.i18n = titleKey; h.textContent = tr(titleKey); block.append(h);
+    if (titleKey) {
+      const title = blockTitle(titleKey);
+      const tip = src ? src.querySelector(':scope > .settings-subhead > .info-tip') : null;
+      if (tip) title.append(tip);
+      block.append(title);
     }
-    const srcBody = src ? bodyOf(src) : null;
-    if (srcBody) block.append(srcBody);
-    const label = titleKey || settingsLabelKey(block.querySelector('.settings-row-label'));
-    if (!srcBody || !label) return null;
+    const body = src ? bodyOf(src) : null;
+    if (body) block.append(body);
     downloadBody.append(block);
-    return { key, label, target: block };
   };
-  const downloadChildren = [
-    makeBlock('download-naming', '命名与编号', naming),
-    makeBlock('download-records', '下载记录', records),
-    makeBlock('download-locations', '保存位置', locations),
-    makeBlock('download-preset', '', preset, false),
-  ].filter(Boolean);
-  download.append(downloadTitle, downloadBody);
+  addBlock('download-audio', '音频', audio);
+  addBlock('download-metadata', '元数据', metadata);
+  addBlock('download-lyrics', '歌词', lyrics);
+  addBlock('download-naming', '命名与编号', naming);
+  addBlock('download-records', '下载记录', records);
+  addBlock('download-locations', '保存位置', locations);
+  addBlock('download-preset', '', preset);
+  download.append(chapterTitle('下载'), downloadBody);
 
   // 界面与显示: 显示语言, 主题色, Cover Flow 歌词显示, 渐显封面, 界面动画, 液态玻璃按钮, 显示歌词译文, 实时频谱显示
   const appearanceBody = bodyOf(appearance);
   const themeRow = theme.querySelector('.settings-row');
-  const languageRow = rowOf('setLanguage');
+  const languageRow = $('setLanguage')?.closest('.settings-row');
   if (appearanceBody && themeRow) {
     if (languageRow && languageRow.parentElement === appearanceBody) languageRow.after(themeRow);
     else appearanceBody.prepend(themeRow);
   }
-  const appearanceChildren = rows([
-    ['appearance-language', 'setLanguage'], ['appearance-theme', 'setTheme'], ['appearance-coverflow', 'setCoverflowLyrics'],
-    ['appearance-cover', 'setProgressiveCover'], ['appearance-animation', 'setUiAnimations'], ['appearance-glass', 'setLiquidGlass'],
-    ['appearance-translation', 'setShowLyricTranslation'], ['appearance-spectrum', 'setSpectrumEnabled'],
-  ]);
 
   // 关于: 作者头像以及相关信息
   const about = make('section', 'settings-chapter');
   about.dataset.chapter = 'about';
-  const aboutTitle = make('h3', 'settings-l2 settings-chapter-title');
-  aboutTitle.dataset.i18n = '关于'; aboutTitle.textContent = tr('关于');
   const aboutBody = make('div', 'settings-group-body');
   const aboutBlock = make('div', 'settings-block');
   aboutBlock.dataset.child = 'about-info';
@@ -4188,26 +4161,14 @@ function buildSettingsChapters() {
     aboutBlock.append(p);
   });
   aboutBody.append(aboutBlock);
-  about.append(aboutTitle, aboutBody);
-  const aboutChildren = [{ key: 'about-info', label: '作者头像以及相关信息', target: aboutBlock }];
+  about.append(chapterTitle('关于'), aboutBody);
 
   const chapters = [
-    reuse(audio, 'audio', '音频', audioChildren),
-    reuse(metadata, 'metadata', '元数据', rows([['meta-write', 'setMetadataWrite'], ['meta-cover', 'setWriteCover'], ['meta-hq', 'setHqCover']])),
-    reuse(lyrics, 'lyrics', '歌词', rows([['lyrics-sidecar', 'setLyricsSidecar'], ['lyrics-translation', 'setLyricsTranslation'], ['lyrics-embed', 'setLyricsEmbed']])),
-    { key: 'download', label: '下载', element: download, children: downloadChildren },
-    reuse(convert, 'convert', '转码', rows([
-      ['convert-format', 'setConvertFormat'], ['convert-rate', 'setConvertSampleRate'], ['convert-bitrate', 'setConvertBitrate'],
-      ['convert-channels', 'setConvertChannels'], ['convert-meta', 'setConvertKeepMetadata'], ['convert-cover', 'setConvertKeepCover'],
-      ['convert-lyrics', 'setConvertKeepLyrics'], ['convert-outdir', 'setConvertOutputDir'],
-    ])),
-    reuse(repair, 'repair', '补全', rows([
-      ['repair-quality', 'setRepairQuality'], ['repair-match', 'setRepairMatchMode'], ['repair-overwrite', 'setRepairOverwriteOriginal'],
-      ['repair-meta', 'setRepairMetaWrite'], ['repair-cover', 'setRepairCover'], ['repair-hq', 'setRepairHqCover'],
-      ['repair-translation', 'setRepairLyricsTranslation'], ['repair-sidecar', 'setRepairLyricsSidecar'], ['repair-embed', 'setRepairLyricsEmbed'],
-    ])),
-    reuse(appearance, 'appearance', '界面与显示', appearanceChildren),
-    { key: 'about', label: '关于', element: about, children: aboutChildren },
+    { key: 'download', label: '下载', element: download },
+    reuse(convert, 'convert', '转码'),
+    reuse(repair, 'repair', '补全'),
+    reuse(appearance, 'appearance', '界面与显示'),
+    { key: 'about', label: '关于', element: about },
   ];
   tree.replaceChildren(...chapters.map(c => c.element));
   tree.dataset.chapterized = '1';
@@ -4215,11 +4176,6 @@ function buildSettingsChapters() {
 }
 function initSettingsNavigation() {
   const nav = $('settingsTabs'), main = document.querySelector('.main'), view = $('view-settings');
-  let sub = $('settingsSubTabs');
-  if (!sub && nav) {
-    sub = document.createElement('nav'); sub.id = 'settingsSubTabs'; sub.setAttribute('aria-label', '设置子分类');
-    nav.after(sub);
-  }
   buildSettingsChapters();
   if (nav) {
     nav.replaceChildren();
@@ -4271,38 +4227,13 @@ function initSettingsNavigation() {
   if (view) resize.observe(view);
   applySettingsTab();
 }
-function settingsStickyHeight() {
-  const nav = $('settingsTabs'), sub = $('settingsSubTabs');
-  return (nav ? nav.offsetHeight : 0) + (sub && !sub.classList.contains('hidden') ? sub.offsetHeight : 0);
-}
 function scrollSettingsTo(target) {
   if (!target) return;
-  const main = document.querySelector('.main');
-  if (!main) return;
+  const main = document.querySelector('.main'), nav = $('settingsTabs');
+  if (!main || !nav) return;
   const padTop = parseFloat(getComputedStyle(main).paddingTop) || 0;
-  const top = main.scrollTop + target.getBoundingClientRect().top - main.getBoundingClientRect().top - padTop - settingsStickyHeight() - 12;
+  const top = main.scrollTop + target.getBoundingClientRect().top - main.getBoundingClientRect().top - padTop - nav.offsetHeight - 12;
   main.scrollTo({ top: Math.max(0, top), behavior: scrollBehavior() });
-}
-function renderSettingsSubnav(chapter) {
-  const sub = $('settingsSubTabs');
-  if (!sub) return;
-  if (sub.dataset.chapter === chapter.key) return;
-  sub.dataset.chapter = chapter.key;
-  sub.replaceChildren();
-  sub.scrollLeft = 0;
-  for (const child of chapter.children) {
-    const button = document.createElement('button');
-    button.type = 'button'; button.dataset.subChild = child.key;
-    child.target.id ||= `settings-${chapter.key}-${child.key}`;
-    button.setAttribute('aria-controls', child.target.id);
-    button.onclick = () => scrollSettingsTo(child.target);
-    sub.append(button);
-    child.button = button;
-  }
-  sub.classList.toggle('hidden', chapter.children.length === 0);
-  for (const child of chapter.children) if (child.button) child.button.textContent = tr(child.label);
-  // Cancel any horizontal smooth scroll started for the previous chapter's pills.
-  sub.scrollTo({ left: 0, behavior: 'auto' });
 }
 function positionSettingsMarker(nav, button) {
   if (!nav || !button) return;
@@ -4319,54 +4250,28 @@ function positionSettingsMarker(nav, button) {
 }
 function updateSettingsAnchor() {
   if (state.view !== 'settings' || !settingsChapters.length) return;
-  const nav = $('settingsTabs'), sub = $('settingsSubTabs'), main = document.querySelector('.main'), view = $('view-settings');
-  if (!nav || !sub || !main || !view) return;
-  view.style.setProperty('--settings-tabs-h', `${nav.offsetHeight}px`);
-  const line = sub.getBoundingClientRect().bottom + 12;
-  const atBottom = main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
+  const nav = $('settingsTabs'), main = document.querySelector('.main');
+  if (!nav || !main) return;
+  const line = nav.getBoundingClientRect().bottom + 12;
   const edge = line + 1.5;
+  const atBottom = main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
   let current = settingsChapters[0];
   if (atBottom) current = settingsChapters[settingsChapters.length - 1];
   else for (const ch of settingsChapters) { if (ch.element.getBoundingClientRect().top <= edge) current = ch; else break; }
   positionSettingsMarker(nav, current.button);
-  renderSettingsSubnav(current);
-  let activeChild = current.children[0] || null;
-  if (activeChild) {
-    if (atBottom) activeChild = current.children[current.children.length - 1];
-    else for (const child of current.children) { if (child.target.getBoundingClientRect().top <= edge) activeChild = child; else break; }
-  }
-  const activeButton = activeChild && activeChild.button;
-  if (activeButton) {
-    if (sub.querySelector('[aria-current]') !== activeButton) {
-      sub.querySelector('[aria-current]')?.removeAttribute('aria-current');
-      activeButton.setAttribute('aria-current', 'true');
-    }
-    const pillLeft = activeButton.offsetLeft, pillWidth = activeButton.offsetWidth;
-    if (pillLeft < sub.scrollLeft || pillLeft + pillWidth > sub.scrollLeft + sub.clientWidth) {
-      const target = pillLeft - (sub.clientWidth - pillWidth) / 2;
-      sub.scrollTo({ left: Math.max(0, target), behavior: scrollBehavior() });
-    }
-  } else sub.querySelector('[aria-current]')?.removeAttribute('aria-current');
 }
 function applySettingsTab() {
-  for (const ch of settingsChapters) {
-    if (ch.button) ch.button.textContent = tr(ch.label);
-    for (const child of ch.children) if (child.button) child.button.textContent = tr(child.label);
-  }
-  const nav = $('settingsTabs'), sub = $('settingsSubTabs');
+  for (const ch of settingsChapters) if (ch.button) ch.button.textContent = tr(ch.label);
+  const nav = $('settingsTabs');
   if (nav) nav.setAttribute('aria-label', tr('设置'));
-  if (sub) sub.setAttribute('aria-label', tr('设置子分类'));
   syncSettingsDependencies();
-  requestAnimationFrame(() => {
-    const view = $('view-settings');
-    if (view && nav) view.style.setProperty('--settings-tabs-h', `${nav.offsetHeight}px`);
-    updateSettingsAnchor();
-  });
+  requestAnimationFrame(updateSettingsAnchor);
 }
 function switchSettingsTab(tab) {
   const target = $(tab) || settingsChapters.find(ch => ch.key === tab)?.element;
   if (target) scrollSettingsTo(target);
 }
+
 function renderSettings() {
   const raw = state.settings || {};
   const s = Object.assign({}, raw);
