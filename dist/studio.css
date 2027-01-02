@@ -706,6 +706,14 @@ html[data-theme="light"] .context-menu {
   .sidebar .nav-item[data-view="account"] { margin-top: 0; }
 }
 @media (max-width: 900px) and (min-width: 681px) {
+  /* Compact icon rail: keep the sidebar between the titlebar and the fixed
+     player bar so the bottom-pinned Account / Settings buttons stay visible. */
+  .sidebar, html[data-theme="light"] .sidebar {
+    height: calc(100vh - var(--titlebar-h) - var(--player-h));
+    height: calc(100dvh - var(--titlebar-h) - var(--player-h));
+    margin-top: var(--titlebar-h);
+    box-sizing: border-box;
+  }
   .sidebar .nav-group { align-items: center; }
 }
 @media (min-width: 681px) and (max-height: 640px) {
