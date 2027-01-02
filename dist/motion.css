@@ -80,9 +80,9 @@
   .nav-item.active::before { animation:settle var(--glide); }
   #settingsTabs [aria-current]::after { display:none; }
   #settingsTabs::after {
-    content:""; position:absolute; bottom:0; left:0; height:3px; width:1px; transform-origin:left;
+    content:""; position:absolute; bottom:0; left:0; height:3px; width:var(--marker-width,0px);
     background:var(--studio-accent-text); border-radius:3px; pointer-events:none;
-    transform:translateX(var(--marker-x,0px)) scaleX(var(--marker-width,0)); transition:transform var(--glide);
+    transform:translateX(var(--marker-x,0px)); transition:transform var(--glide),width var(--glide);
   }
   .play-lyric-line,.play-lyric-trans { transition:color var(--touch); }
   .play-top,.play-control-row,.play-progress-row,.play-spectrum-wrap,.cover-flow-top,.cover-flow-nav,

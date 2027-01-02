@@ -2,6 +2,8 @@
 // Keys are the Simplified Chinese source strings; English is a redesigned UI copy.
 (function () {
   const EN = {
+    '显示歌词译文':'Show lyric translations', '在官方页面观看 MV':'Watch MV on the official site',
+    '仅影响播放页，下载歌词使用单独的翻译设置。':'Playback only. Downloaded lyrics use separate translation settings.',
     '界面动画': 'Interface animations',
     '动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。': 'Animations change immediately. After restart, enabling them requests the discrete GPU. Otherwise, Windows chooses.',
     '液态玻璃按钮': 'Liquid glass buttons',
@@ -643,6 +645,8 @@
 
 
   const ZH_HANT = {
+    '显示歌词译文':'顯示歌詞譯文', '在官方页面观看 MV':'在官方頁面觀看 MV',
+    '仅影响播放页，下载歌词使用单独的翻译设置。':'僅影響播放頁，下載歌詞使用獨立的翻譯設定。',
     '界面动画': '介面動畫',
     '动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。': '動畫開關立即生效。重新啟動後，開啟時優先使用獨立顯示卡，關閉時由系統選擇。',
     '液态玻璃按钮': '液態玻璃按鈕',

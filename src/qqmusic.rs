@@ -127,6 +127,8 @@ pub fn normalize(song: &Value) -> Value {
     let price_track = pay["price_track"].as_i64().unwrap_or(0);
     // QQ Music marks members-only tracks with a non-zero pay_play / pay_month flag.
     let vip = pay_play == 1 || pay_play == 3 || pay_month == 1 || (pay_play == 0 && price_track > 0);
+    let mv_id = [song["mv"]["vid"].as_str(), song["vid"].as_str()].into_iter().flatten()
+        .find(|vid| !vid.is_empty() && *vid != "0" && vid.len() <= 64 && vid.bytes().all(|b| b.is_ascii_alphanumeric()));
     let mut out = json!({
         "id": song["id"].as_i64().unwrap_or(0),
         "mid": mid,
@@ -135,6 +137,7 @@ pub fn normalize(song: &Value) -> Value {
         "artist": join_artists(song),
         "artists": artists,
         "max_quality": quality,
+        "mv_id": mv_id,
         "album": album["name"].as_str().unwrap_or(""),
         "album_mid": album_mid,
         "pic": pic,

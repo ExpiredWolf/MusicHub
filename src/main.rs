@@ -424,6 +424,22 @@ unsafe extern "system" fn taskbar_window_proc(
         WM_DWMSENDICONICTHUMBNAIL, WNDPROC,
     };
     const THBN_CLICKED: u32 = 0x1800;
+    if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_QUERYENDSESSION
+        && tasks_need_protection() {
+        return windows::Win32::Foundation::LRESULT(0);
+    }
+    let power_msg = TASK_POWER_MSG.load(Ordering::SeqCst);
+    if power_msg != 0 && msg == power_msg {
+        // Windows requires shutdown reasons to be registered by the HWND owner.
+        use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
+        if tasks_need_protection() {
+            let reason = windows::core::w!("MusicHub 正在执行任务，请等待任务完成后再关机");
+            ShutdownBlockReasonCreate(hwnd.0, reason.as_ptr());
+        } else {
+            ShutdownBlockReasonDestroy(hwnd.0);
+        }
+        return windows::Win32::Foundation::LRESULT(0);
+    }
     if msg == WM_COMMAND {
         let raw = wparam.0;
         let id = (raw & 0xFFFF) as u32;
@@ -492,6 +508,14 @@ fn setup_taskbar_thumbnail(app: &AppHandle) {
     let Ok(raw) = window.hwnd() else { return; };
     let hwnd = HWND(raw.0);
     TASKBAR_MAIN_HWND.store(raw.0 as usize, Ordering::SeqCst);
+    // Install the task guard even if Explorer's taskbar service is unavailable.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
+            hwnd.0, w!("MusicHub.MainWindow.v1").as_ptr(), hwnd.0);
+        TASK_POWER_MSG.store(RegisterWindowMessageW(w!("MusicHub.TaskPower.v1")), Ordering::SeqCst);
+        let old = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, taskbar_window_proc as *const () as isize);
+        if old != 0 { TASKBAR_OLD_WNDPROC.store(old, Ordering::SeqCst); }
+    }
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let clsid = GUID::from_u128(0x56fdf344_fd6d_11d0_958a_006097c9a090);
     let taskbar: ITaskbarList3 = match unsafe { CoCreateInstance(&clsid, None::<&IUnknown>, CLSCTX_INPROC_SERVER) } {
@@ -519,10 +543,6 @@ fn setup_taskbar_thumbnail(app: &AppHandle) {
     }
     let created_msg = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) };
     TASKBAR_BUTTON_CREATED_MSG.store(created_msg, Ordering::SeqCst);
-    let old = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, taskbar_window_proc as usize as isize) };
-    if old != 0 {
-        TASKBAR_OLD_WNDPROC.store(old, Ordering::SeqCst);
-    }
     enable_iconic_taskbar_preview(hwnd);
     taskbar_update_buttons();
 }
@@ -1376,6 +1396,7 @@ struct Settings {
     spectrum_enabled: bool,
     liquid_glass: bool,
     ui_animations: bool,
+    show_lyric_translation: bool,
     auto_number: bool,
     /// Delete the downloaded audio file when its download record is removed.
     delete_file_on_record_remove: bool,
@@ -1431,6 +1452,7 @@ impl Default for Settings {
             spectrum_enabled: true,
             liquid_glass: true,
             ui_animations: true,
+            show_lyric_translation: true,
             auto_number: false,
             delete_file_on_record_remove: true,
             convert_format: "mp3".into(),
@@ -1795,6 +1817,37 @@ fn get_default_dirs() -> Value {
 }
 
 #[tauri::command]
+fn open_mv(source: String, id: String) -> Result<(), String> {
+    let link = mv_page(&source, &id).ok_or_else(|| "无效的 MV 编号".to_string())?;
+    std::process::Command::new("explorer.exe").arg(link).spawn()
+        .map_err(|e| format!("无法打开 MV 页面: {e}"))?;
+    Ok(())
+}
+
+fn mv_page(source: &str, id: &str) -> Option<String> {
+    if id.is_empty() || id == "0" || id.len()>64 { return None; }
+    match source {
+        "ne" if id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u64>().ok()? > 0 =>
+            Some(format!("https://music.163.com/#/mv?id={id}")),
+        "qq" if id.bytes().all(|c| c.is_ascii_alphanumeric()) =>
+            Some(format!("https://y.qq.com/n/ryqq/mv/{id}")),
+        _ => None,
+    }
+}
+
+#[test]
+fn mv_only_opens_valid_platform_ids() {
+    assert!(mv_page("ne","14300698").unwrap().ends_with("id=14300698"));
+    assert!(mv_page("qq","a0123456789").unwrap().ends_with("/a0123456789"));
+    for id in ["", "0", "../", "https://example.org", "4&x", "1 2"] {
+        assert!(mv_page("ne",id).is_none() && mv_page("qq",id).is_none());
+    }
+    assert!(netease::normalize_song(&json!({"mv":0}))["mv_id"].is_null());
+    assert_eq!(netease::normalize_song(&json!({"mvid":14300698}))["mv_id"],"14300698");
+    assert_eq!(qqmusic::normalize(&json!({"mv":{"vid":"a0123456789"}}))["mv_id"],"a0123456789");
+}
+
+#[tauri::command]
 fn open_download_folder(path: String) -> Result<(), String> {
     let raw = path.trim();
     if raw.is_empty() { return Err("下载目录为空".into()); }
@@ -1827,29 +1880,27 @@ fn save_settings(mut settings: Settings) -> Result<Settings, String> {
 static ACTIVE_DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
 static HOLD_COUNT: AtomicUsize = AtomicUsize::new(0);
 static FORCE_CLOSE: AtomicBool = AtomicBool::new(false);
-static POWER_TX: std::sync::OnceLock<std::sync::mpsc::Sender<bool>> = std::sync::OnceLock::new();
+static POWER_TX: std::sync::OnceLock<std::sync::mpsc::Sender<()>> = std::sync::OnceLock::new();
 
 /// `SetThreadExecutionState` is thread-affine, while async download futures may
 /// move between Tokio worker threads.  Keep a dedicated thread alive that owns
 /// the execution-state request and toggles it on demand.
-fn power_guard_sender() -> &'static std::sync::mpsc::Sender<bool> {
+fn power_guard_sender() -> &'static std::sync::mpsc::Sender<()> {
     POWER_TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
             .name("musichub-power-guard".into())
             .spawn(move || {
                 let mut active = false;
-                while let Ok(want) = rx.recv() {
+                while rx.recv().is_ok() {
+                    let want = tasks_need_protection();
                     if want && !active {
                         unsafe {
-                            windows_sys::Win32::System::Power::SetThreadExecutionState(
+                            active = windows_sys::Win32::System::Power::SetThreadExecutionState(
                                 windows_sys::Win32::System::Power::ES_CONTINUOUS
-                                    | windows_sys::Win32::System::Power::ES_SYSTEM_REQUIRED
-                                    | windows_sys::Win32::System::Power::ES_DISPLAY_REQUIRED
-                                    | windows_sys::Win32::System::Power::ES_AWAYMODE_REQUIRED,
-                            );
+                                    | windows_sys::Win32::System::Power::ES_SYSTEM_REQUIRED,
+                            ) != 0;
                         }
-                        active = true;
                     } else if !want && active {
                         unsafe {
                             windows_sys::Win32::System::Power::SetThreadExecutionState(
@@ -1865,22 +1916,29 @@ fn power_guard_sender() -> &'static std::sync::mpsc::Sender<bool> {
     })
 }
 
-static SHUTDOWN_BLOCK_HWND: AtomicUsize = AtomicUsize::new(0);
+static TASK_POWER_MSG: AtomicU32 = AtomicU32::new(0);
+
+fn tasks_need_protection() -> bool {
+    ACTIVE_DOWNLOADS.load(Ordering::SeqCst) > 0 && !FORCE_CLOSE.load(Ordering::SeqCst)
+}
+
+fn refresh_task_power() {
+    // Both receivers read the current count, so interleaved acquire/drop
+    // notifications cannot leave a stale request after the last task exits.
+    let _ = power_guard_sender().send(());
+    let hwnd = TASKBAR_MAIN_HWND.load(Ordering::SeqCst);
+    let msg = TASK_POWER_MSG.load(Ordering::SeqCst);
+    if hwnd != 0 && msg != 0 {
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(hwnd as _, msg, 0, 0); }
+    }
+}
 
 struct DownloadGuard;
 
 impl DownloadGuard {
-    fn acquire(app: &AppHandle) -> Self {
+    fn acquire(_app: &AppHandle) -> Self {
         if ACTIVE_DOWNLOADS.fetch_add(1, Ordering::SeqCst) == 0 {
-            let _ = power_guard_sender().send(true);
-            let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as usize);
-            if let Some(h) = hwnd {
-                SHUTDOWN_BLOCK_HWND.store(h, Ordering::SeqCst);
-                let reason: Vec<u16> = "MusicHub 正在执行任务，请等待任务完成后再关机\0".encode_utf16().collect();
-                unsafe {
-                    windows_sys::Win32::System::Shutdown::ShutdownBlockReasonCreate(h as _, reason.as_ptr());
-                }
-            }
+            refresh_task_power();
         }
         Self
     }
@@ -1889,15 +1947,7 @@ impl DownloadGuard {
 impl Drop for DownloadGuard {
     fn drop(&mut self) {
         if ACTIVE_DOWNLOADS.fetch_sub(1, Ordering::SeqCst) == 1 {
-            let _ = power_guard_sender().send(false);
-            // Always destroy against the window handle stored when the block
-            // was created, even if overlapping guards finish out of order.
-            let h = SHUTDOWN_BLOCK_HWND.swap(0, Ordering::SeqCst);
-            if h != 0 {
-                unsafe {
-                    windows_sys::Win32::System::Shutdown::ShutdownBlockReasonDestroy(h as _);
-                }
-            }
+            refresh_task_power();
         }
     }
 }
@@ -4604,31 +4654,28 @@ fn acquire_single_instance() -> bool {
 
 /// Bring the already running MusicHub window back to the foreground.
 fn focus_existing_instance() {
-    use windows::core::{w, PCWSTR};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
-    };
-    unsafe {
-        if let Ok(hwnd) = FindWindowW(w!("Tauri Window"), PCWSTR::null()) {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            } else {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-            }
-            let _ = SetForegroundWindow(hwnd);
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe extern "system" fn find(hwnd: windows_sys::Win32::Foundation::HWND, result: isize) -> i32 {
+        if GetPropW(hwnd, windows::core::w!("MusicHub.MainWindow.v1").as_ptr()) == hwnd {
+            *(result as *mut usize) = hwnd as usize;
+            return 0;
         }
+        1
     }
-}
-
-/// Tell the user another MusicHub instance is already running and that no new
-/// instance was started.
-fn notify_existing_instance() {
-    use windows::core::w;
-    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST};
-    let text = w!("MusicHub 已经在运行中，不能重复启动新实例。\r\n\r\n已为你切换到正在运行的 MusicHub 窗口。");
-    let caption = w!("MusicHub");
-    unsafe {
-        MessageBoxW(None, text, caption, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+    // A second click can arrive while the first process is still creating its window.
+    for _ in 0..40 {
+        let mut found = 0usize;
+        unsafe {
+            EnumWindows(Some(find), &mut found as *mut usize as isize);
+            if found != 0 {
+                let hwnd = found as windows_sys::Win32::Foundation::HWND;
+                if IsIconic(hwnd) != 0 { ShowWindow(hwnd, SW_RESTORE); }
+                else if IsWindowVisible(hwnd) == 0 { ShowWindow(hwnd, SW_SHOW); }
+                SetForegroundWindow(hwnd);
+                return;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(75));
     }
 }
 
@@ -5816,7 +5863,6 @@ fn main() {
     }
     if !acquire_single_instance() {
         focus_existing_instance();
-        notify_existing_instance();
         return;
     }
     if load_settings().ui_animations {
@@ -5896,7 +5942,7 @@ fn main() {
             session_status, start_login, poll_login, logout,
             get_liked, get_playlists, get_ne_library, ne_set_like, get_playlist_tracks, get_daily, search_songs, resolve_song, resolve_link,
             search_albums, search_artists, album_detail, artist_detail,
-            download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
+            download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, open_mv, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
             begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, set_taskbar_progress, flash_taskbar, app_version, system_accent_color, system_language, pick_folder,
             delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file, fill_audio_id,
             qq_import, qq_status, qq_logout, qq_search, qq_daily, qq_liked, qq_set_like, qq_playlists, qq_playlist_tracks, qq_resolve, qq_download,
@@ -6043,6 +6089,9 @@ mod fuzzy_match_tests {
         let d = Settings::default();
         assert!(serde_json::from_str::<Settings>("{}").unwrap().liquid_glass);
         assert!(serde_json::from_str::<Settings>("{}").unwrap().ui_animations);
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().show_lyric_translation);
+        let hidden: Settings = serde_json::from_str(r#"{"show_lyric_translation":false}"#).unwrap();
+        assert!(!hidden.show_lyric_translation);
         let still: Settings = serde_json::from_str(r#"{"ui_animations":false}"#).unwrap();
         assert_eq!(serde_json::to_value(still).unwrap()["ui_animations"], false);
         let flat: Settings = serde_json::from_str(r#"{"liquid_glass":false}"#).unwrap();

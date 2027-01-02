@@ -459,6 +459,9 @@ pub fn normalize_song(v: &Value) -> Value {
     // NetEase fee: 1 = VIP, 4 = paid album, 8 = standard free / VIP high quality.
     let fee = v["fee"].as_i64().or_else(|| v["privilege"]["fee"].as_i64()).unwrap_or(0);
     let vip = fee == 1 || fee == 4 || fee == 8;
+    let mv_id = [v.get("mv"),v.get("mvid")].into_iter().flatten()
+        .filter_map(|id| id.as_u64().or_else(|| id.as_str()?.parse().ok()))
+        .find(|id| *id > 0).map(|id| id.to_string());
     let mut out = json!({
         "id": v["id"].as_i64().unwrap_or(0),
         "name": v["name"].as_str().unwrap_or("未知歌曲"),
@@ -466,6 +469,7 @@ pub fn normalize_song(v: &Value) -> Value {
         "artists": artists,
         "album_id": al["id"],
         "max_quality": quality,
+        "mv_id": mv_id,
         "album": al["name"].as_str().unwrap_or(""),
         "pic": al["picUrl"].as_str().unwrap_or(""),
         "duration": dt / 1000,
@@ -1004,21 +1008,19 @@ pub async fn raw_song_detail(client: &Client, song_id: i64, cookie: &str) -> Res
 }
 
 pub async fn lyric(client: &Client, song_id: i64, cookie: &str) -> Result<(String, String), String> {
-    let builder = client
-        .post(LYRIC_API)
-        .headers(base_headers(cookie))
-        .form(&[("id", song_id.to_string()), ("cp", "false".into()), ("tv", "0".into()), ("lv", "0".into()), ("rv", "0".into()), ("kv", "0".into()), ("yv", "0".into()), ("ytv", "0".into()), ("yrv", "0".into())]);
-    let resp = send_retry(builder, "获取歌词失败").await?;
-    let data: Value = resp.json().await.map_err(|e| format!("解析歌词失败: {e}"))?;
-    Ok((
-        data["lrc"]["lyric"].as_str().unwrap_or("").to_string(),
-        data["tlyric"]["lyric"].as_str().unwrap_or("").to_string(),
-    ))
+    let data = lyric_data(client, song_id, cookie).await?;
+    let (_, orig, trans) = crate::lyrics::netease_tracks(&data, false);
+    Ok((orig, trans))
 }
 
 /// Rich lyrics for the player view: prefers word-timed YRC (`yv=1`) when the
 /// song provides it and falls back to line-synced LRC with translation.
 pub async fn lyric_rich(client: &Client, song_id: i64, cookie: &str) -> Result<Value, String> {
+    let data = lyric_data(client, song_id, cookie).await?;
+    Ok(crate::lyrics::netease_tracks(&data, true).0)
+}
+
+async fn lyric_data(client: &Client, song_id: i64, cookie: &str) -> Result<Value, String> {
     let builder = client
         .post(LYRIC_API)
         .headers(base_headers(cookie))
@@ -1029,13 +1031,7 @@ pub async fn lyric_rich(client: &Client, song_id: i64, cookie: &str) -> Result<V
         ]);
     let resp = send_retry(builder, "获取歌词失败").await?;
     let data: Value = resp.json().await.map_err(|e| format!("解析歌词失败: {e}"))?;
-    let yrc = data["yrc"]["lyric"].as_str().unwrap_or("");
-    let lrc = data["lrc"]["lyric"].as_str().unwrap_or("");
-    let orig = if !yrc.trim().is_empty() { yrc } else { lrc };
-    let trans = data["tlyric"]["lyric"].as_str().filter(|s| !s.trim().is_empty())
-        .or_else(|| data["ytlrc"]["lyric"].as_str())
-        .unwrap_or("");
-    Ok(crate::lyrics::parse_rich(orig, trans))
+    Ok(data)
 }
 
 pub fn b64(data: &[u8]) -> String {

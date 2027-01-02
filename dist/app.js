@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.12');
+  const display = formatAppVersion(v || '1.1.13');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -957,13 +957,21 @@ function songRow(s, idx, listId) {
     ${pic}
     <div class="song-main">
       <div class="track-name" title="${esc(s.name)}">${esc(s.name)}</div>
-      <div class="track-sub">${s.max_quality ? `<span class="track-quality">${esc(trQuality(s.max_quality))}</span>` : ''}${s.vip ? '<span class="vip-badge">VIP</span>' : ''}<span class="track-artists">${artistLinks(s)}</span></div>
+      <div class="track-sub">${s.max_quality ? `<span class="track-quality">${esc(trQuality(s.max_quality))}</span>` : ''}${s.vip ? '<span class="vip-badge">VIP</span>' : ''}${s.mv_id ? `<button type="button" class="vip-badge mv-badge" data-track="mv" title="${tr('在官方页面观看 MV')}">MV</button>` : ''}<span class="track-artists">${artistLinks(s)}</span></div>
     </div>
     <button class="track-download" data-track="download" title="${tr('下载')}"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg></button>
     ${s.album ? `<button class="meta-link track-album" data-track="album" title="${esc(s.album)}">${esc(s.album)}</button>` : '<span class="track-album">—</span>'}
     <button class="track-like" data-track="like" title="${likeLabel(liked)}" aria-pressed="${liked}"><svg viewBox="0 0 24 24"><path d="M12 21 3.6 12.7C-2 6.8 6.2-1.3 12 5.4c5.8-6.7 14 1.4 8.4 7.3Z"/></svg></button>
     <span class="track-time">${s.duration ? fmtDuration(s.duration) : '—'}</span>
   </div>`;
+}
+async function openMv(song) {
+  if (!song?.mv_id) return;
+  const audio = audioEl(), wasPlaying = !audio.paused, previous = state.player.current;
+  try {
+    await invoke('open_mv',{source:songSource(song),id:String(song.mv_id)});
+    if (wasPlaying && previous === state.player.current && audio === audioEl()) audio.pause();
+  } catch (err) { toast(String(err),'err'); }
 }
 function onTrackAction(e) {
   const button = e.target.closest('[data-track]');
@@ -973,6 +981,7 @@ function onTrackAction(e) {
   if (!s) return;
   switch (button.dataset.track) {
     case 'play': return playFrom(list,i);
+    case 'mv': return openMv(s);
     case 'like': return toggleFavorite(s);
     case 'download': return enqueueSingleDownload(s);
     default: return visitTrack(s,button.dataset.track,Number(button.dataset.index)||0);
@@ -3917,6 +3926,7 @@ function applyThemeSetting() {
   const theme = effectiveTheme();
   document.documentElement.classList.toggle('liquid-glass', state.settings?.liquid_glass !== false);
   document.documentElement.classList.toggle('motion-off', state.settings?.ui_animations === false);
+  document.documentElement.classList.toggle('hide-translation', state.settings?.show_lyric_translation === false);
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themePref = (state.settings && state.settings.theme) || 'system';
   document.documentElement.style.colorScheme = theme;
@@ -3983,7 +3993,10 @@ function initSettingsNavigation() {
     frame=requestAnimationFrame(()=>{frame=0;updateSettingsAnchor();});
   };
   main.addEventListener('scroll',refresh,{passive:true});
-  new ResizeObserver(refresh).observe(main);
+  const resize = new ResizeObserver(refresh);
+  resize.observe(main);
+  resize.observe(nav);
+  for (const {button} of settingsSections) resize.observe(button);
   applySettingsTab();
 }
 function updateSettingsAnchor() {
@@ -3993,13 +4006,14 @@ function updateSettingsAnchor() {
   const last=main.scrollTop+main.clientHeight>=main.scrollHeight-2;
   const current=last ? settingsSections.at(-1) : settingsSections.filter(x=>x.section.getBoundingClientRect().top<=line).pop() || settingsSections[0];
   const b=current.button;
-  const left=b.offsetLeft, width=b.offsetWidth, visibleWidth=nav.clientWidth;
+  const rect=b.getBoundingClientRect(), width=rect.width, visibleWidth=nav.clientWidth;
+  const left=rect.left-nav.getBoundingClientRect().left-nav.clientLeft+nav.scrollLeft;
   const outside=left<nav.scrollLeft || left+width>nav.scrollLeft+visibleWidth;
   if (b.getAttribute('aria-current')==='location' &&
       nav.style.getPropertyValue('--marker-x')===`${left}px` &&
-      nav.style.getPropertyValue('--marker-width')===String(width)) return;
+      nav.style.getPropertyValue('--marker-width')===`${width}px`) return;
   nav.style.setProperty('--marker-x',`${left}px`);
-  nav.style.setProperty('--marker-width',String(width));
+  nav.style.setProperty('--marker-width',`${width}px`);
   nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
   current.button.setAttribute('aria-current','location');
   if (outside) nav.scrollTo({left:left-(visibleWidth-width)/2,behavior:scrollBehavior()});
@@ -4042,6 +4056,7 @@ function renderSettings() {
   set('setSpectrumEnabled', s.spectrum_enabled === false ? 'off' : 'on');
   set('setLiquidGlass', s.liquid_glass !== false);
   set('setUiAnimations', s.ui_animations !== false);
+  set('setShowLyricTranslation', s.show_lyric_translation !== false);
   set('setAutoNumber', s.auto_number ? 'on' : 'off');
   set('setProgressiveCover', s.progressive_cover !== false);
   set('setDeleteFileWithRecord', s.delete_file_on_record_remove !== false);
@@ -4174,6 +4189,7 @@ function collectSettingsFromDom() {
     progressive_cover: chk('setProgressiveCover', cur.progressive_cover !== false),
     liquid_glass: chk('setLiquidGlass', cur.liquid_glass !== false),
     ui_animations: chk('setUiAnimations', cur.ui_animations !== false),
+    show_lyric_translation: chk('setShowLyricTranslation', cur.show_lyric_translation !== false),
     coverflow_lyrics: $('setCoverflowLyrics') ? $('setCoverflowLyrics').value : (cur.coverflow_lyrics || 'auto'),
     spectrum_enabled: $('setSpectrumEnabled') ? $('setSpectrumEnabled').value !== 'off' : (cur.spectrum_enabled !== false),
     auto_number: $('setAutoNumber') ? $('setAutoNumber').value === 'on' : !!cur.auto_number,
@@ -5670,6 +5686,7 @@ function syncPlayView(forceMeta = false) {
   const hasVip = !!(s && s.vip);
   const pvip = $('playerVipBadge'); if (pvip) pvip.classList.toggle('hidden', !hasVip);
   const plvip = $('playVipBadge'); if (plvip) plvip.classList.toggle('hidden', !hasVip);
+  for (const id of ['playMvBadge','playerMvBadge']) $(id).classList.toggle('hidden', !s?.mv_id);
   if (s) {
     const key = `${songSource(s)}:${songKey(s)}`;
     if (forceMeta || $('playTitle').dataset.songKey !== key) {
@@ -5751,7 +5768,21 @@ function resumePlayerAfterCoverFlow() {
   else drawPlaySpectrumIdle();
 }
 
+// Sessions saved before 1.1.13 lack MV metadata. Refresh only the playing
+// song, never every item in a restored queue.
+async function restoreMvMetadata(s) {
+  if (!s || 'mv_id' in s || !songKey(s)) return;
+  try {
+    const info = await invoke('resolve_link',{platform:songSource(s),input:songKey(s)});
+    if (songPlaybackKey(info) !== songPlaybackKey(s)) return;
+    s.mv_id = info.mv_id || null;
+    if (state.player.current === s) {
+      for (const id of ['playMvBadge','playerMvBadge']) $(id).classList.toggle('hidden', !s.mv_id);
+    }
+  } catch (_) { /* An unavailable MV must not block audio or lyrics. */ }
+}
 async function loadPlayerLyrics(s) {
+  restoreMvMetadata(s);
   const reqId = ++state.player.lyricReqId;
   state.player.lyricLines = [];
   state.player.wordTimed = false;
@@ -6824,6 +6855,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Settings auto-save (no explicit save button anymore).
   $('setLiquidGlass').addEventListener('change', () => autoSaveSettings(true));
   $('setUiAnimations').addEventListener('change', () => autoSaveSettings(true));
+  $('setShowLyricTranslation').addEventListener('change', async () => {
+    await autoSaveSettings(true);
+    recenterActiveLyric();
+  });
   ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairMetaWrite', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;

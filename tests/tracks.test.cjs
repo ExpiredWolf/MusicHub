@@ -19,6 +19,8 @@ vm.runInContext(source.match(/^const esc = .*$/m)[0]+'\n'+source.slice(source.in
 const song = {id:1,artists:[{name:'A & B'},{name:'<test>'}],name:'<song>',album:'Album',vip:true,max_quality:'Hi-Res',duration:220};
 ctx.state.lists.searchResults.push(song);
 const row = ctx.songRow(song,0,'searchResults');
+assert.doesNotMatch(row,/data-track="mv"/);
+assert.match(ctx.songRow({...song,mv_id:'14300698'},0,'searchResults'),/class="vip-badge mv-badge" data-track="mv"/);
 assert.match(row,/&lt;song&gt;/);
 assert.match(row,/&lt;test&gt;/);
 assert.equal(row.match(/data-track="artist"/g).length,2);

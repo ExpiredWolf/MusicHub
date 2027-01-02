@@ -48,28 +48,42 @@ fn parse_lrc_entries(text: &str) -> Vec<(i64, String)> {
     out
 }
 
-fn translation_map(trans: &str) -> HashMap<i64, String> {
+// Assign each translation once. An exact match wins over nearby unmatched
+// credits or lines with no translation. Never shift the rest of a verse.
+fn aligned_trans(times: &[i64], trans: &str) -> HashMap<i64, (String, String)> {
     let mut map = HashMap::new();
-    for (t, txt) in parse_lrc_entries(trans) {
-        map.insert(t, txt);
+    if trans.trim().is_empty() || times.is_empty() { return map; }
+    let tag = Regex::new(r"^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]").unwrap();
+    let mut candidates = Vec::new();
+    for raw in trans.lines() {
+        let raw = raw.trim().trim_start_matches('\u{feff}');
+        let (_, text, stamps) = strip_leading_times(raw, &tag);
+        if is_placeholder_lyric(text) { continue; }
+        for t in stamps {
+            let pos = times.partition_point(|&v| v < t);
+            let nearest = times[pos.saturating_sub(1)..(pos+1).min(times.len())].iter()
+                .min_by_key(|&&v| v.abs_diff(t)).unwrap();
+            let delta = nearest.abs_diff(t);
+            if delta <= 1500 { candidates.push((delta, *nearest, text.trim(), raw)); }
+        }
+    }
+    candidates.sort_by_key(|c| c.0);
+    for (_, ms, text, raw) in candidates {
+        map.entry(ms).or_insert_with(|| (text.to_owned(), raw.to_owned()));
     }
     map
 }
 
-fn lookup_trans(map: &HashMap<i64, String>, ms: i64) -> Option<String> {
-    if let Some(v) = map.get(&ms) {
-        return Some(v.clone());
-    }
-    map.iter()
-        .filter(|(k, _)| (*k - ms).abs() <= 120)
-        .min_by_key(|(k, _)| (*k - ms).abs())
-        .map(|(_, v)| v.clone())
+fn lrc_trans(orig: &str, trans: &str) -> HashMap<i64, (String, String)> {
+    let times: Vec<_> = parse_lrc_entries(orig).into_iter().map(|x| x.0).collect();
+    aligned_trans(&times, trans)
 }
 
 /// Parse a timed lyric (`[start_ms,dur_ms](start_ms,dur_ms[,flag])text…`) or a
 /// regular `[mm:ss.xx]` LRC into `{ lines, word_timed }`.
 fn parse_words(body: &str, line_start: i64) -> Vec<(i64, i64, String)> {
-    let token_re = Regex::new(r"\((\d+),(\d+)(?:,\d+)?\)").unwrap();
+    static TOKEN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let token_re = TOKEN.get_or_init(|| Regex::new(r"\((\d+),(\d+)(?:,\d+)?\)").unwrap());
     let Some(first) = token_re.find(body) else {
         return Vec::new();
     };
@@ -166,11 +180,17 @@ pub fn parse_rich(orig: &str, trans: &str) -> Value {
         ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
     });
 
-    let tmap = translation_map(trans);
-    for line in lines.iter_mut() {
-        let ms = (line["time"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-        if let Some(t) = lookup_trans(&tmap, ms) {
-            line["trans"] = json!(t);
+    let times: Vec<_> = lines.iter().map(line_ms).collect();
+    let tmap = aligned_trans(&times, trans);
+    let inline = Regex::new(r"(?s)^(.*?)\s*[\(（\[【]\s*(?:翻译|翻譯|译文|譯文|translation)\s*[：:]\s*(.*)[\)）\]】]\s*$").unwrap();
+    for (line, ms) in lines.iter_mut().zip(times) {
+        let (text, embedded) = split_inline_translation(line["text"].as_str().unwrap_or(""), &inline);
+        if embedded.is_some() {
+            line["text"] = json!(text);
+            line["words"] = json!([]);
+        }
+        if let Some(t) = tmap.get(&ms).map(|v| v.0.clone()).or(embedded) {
+            if t != text.trim() { line["trans"] = json!(t); }
         }
     }
 
@@ -178,6 +198,68 @@ pub fn parse_rich(orig: &str, trans: &str) -> Value {
         l["words"].as_array().map(|a| !a.is_empty()).unwrap_or(false)
     });
     json!({"lines": lines, "word_timed": word_timed})
+}
+
+fn line_ms(line: &Value) -> i64 {
+    (line["time"].as_f64().unwrap_or_default() * 1000.0).round() as i64
+}
+
+fn line_key(line: &Value) -> String {
+    line["text"].as_str().unwrap_or("").chars().filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase).collect()
+}
+
+fn stamp(ms: i64) -> String {
+    format!("[{:02}:{:02}.{:03}]", ms/60000, (ms/1000)%60, ms%1000)
+}
+
+// NetEase's word and line tracks can be edited independently. Match the
+// original text across timelines before borrowing a translation by time.
+pub fn netease_tracks(data: &Value, player: bool) -> (Value, String, String) {
+    let track = |key: &str| data[key]["lyric"].as_str().unwrap_or("");
+    let lrc = track("lrc");
+    let plain = parse_rich(lrc, track("tlyric"));
+    let timed = parse_rich(track("yrc"), track("ytlrc"));
+    let use_words = !timed["lines"].as_array().unwrap().is_empty()
+        && (player || plain["lines"].as_array().unwrap().is_empty());
+    let (mut main, other, fallback) = if use_words {
+        (timed, plain, track("tlyric"))
+    } else {
+        (plain, timed, track("ytlrc"))
+    };
+    let alt = other["lines"].as_array().unwrap();
+    let rows = main["lines"].as_array_mut().unwrap();
+    let times: Vec<_> = rows.iter().map(line_ms).collect();
+    let by_time = aligned_trans(&times, fallback);
+    let mut keys: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, line) in alt.iter().enumerate() {
+        let key = line_key(line);
+        if !key.is_empty() { keys.entry(key).or_default().push(i); }
+    }
+    let mut used = vec![false; alt.len()];
+    let mut original = Vec::new();
+    let mut translations = Vec::new();
+    for (row, ms) in rows.iter_mut().zip(times) {
+        let key = line_key(row);
+        let matched = keys.get(&key).into_iter().flatten().copied()
+            .filter(|&i| !used[i] && line_ms(&alt[i]).abs_diff(ms) <= 8000)
+            .min_by_key(|&i| line_ms(&alt[i]).abs_diff(ms));
+        if let Some(i) = matched {
+            used[i] = true;
+            if row["trans"] == "" { row["trans"] = alt[i]["trans"].clone(); }
+        }
+        if row["trans"] == "" && matched.is_none() {
+            if let Some((text,_)) = by_time.get(&ms) { row["trans"] = json!(text); }
+        }
+        if !player {
+            let tag = stamp(ms);
+            if use_words { original.push(format!("{tag}{}", row["text"].as_str().unwrap_or(""))); }
+            if let Some(t) = row["trans"].as_str().filter(|s| !s.is_empty()) {
+                translations.push(format!("{tag}{t}"));
+            }
+        }
+    }
+    (main, if use_words { original.join("\n") } else { lrc.to_owned() }, translations.join("\n"))
 }
 
 // ==================== Download LRC formatting (bilingual) ====================
@@ -230,18 +312,7 @@ pub fn format_bilingual_lrc(orig: &str, trans: &str) -> String {
         r"(?s)^(.*?)\s*[\(（\[【]\s*(?:翻译|翻譯|译文|譯文|translation)\s*[：:]\s*(.*)[\)）\]】]\s*$",
     ).unwrap();
 
-    // Translation lookup keyed by timestamp in milliseconds.
-    let mut trans_map: HashMap<i64, String> = HashMap::new();
-    for line in trans.lines() {
-        let raw = line.trim_end_matches('\r');
-        let (_prefix, rest, times) = strip_leading_times(raw, &tag_re);
-        if times.is_empty() { continue; }
-        let text = rest.trim();
-        if text.is_empty() { continue; }
-        for ms in times {
-            trans_map.entry(ms).or_insert_with(|| text.to_string());
-        }
-    }
+    let trans_map = lrc_trans(orig, trans);
 
     let mut out: Vec<String> = Vec::new();
     for line in orig.lines() {
@@ -252,7 +323,7 @@ pub fn format_bilingual_lrc(orig: &str, trans: &str) -> String {
             continue;
         }
         let (clean_text, inline_trans) = split_inline_translation(rest, &inline_re);
-        let external_trans = times.iter().find_map(|ms| trans_map.get(ms)).cloned();
+        let external_trans = times.iter().find_map(|ms| trans_map.get(ms)).map(|v| v.0.clone());
         if inline_trans.is_some() {
             out.push(format!("{prefix}{clean_text}"));
         } else {
@@ -347,23 +418,14 @@ fn has_inline_translation(text: &str) -> bool {
 /// 原文行之后，不重排为统一标准格式。
 pub fn format_classic_lrc(orig: &str, trans: &str) -> String {
     let tag_re = Regex::new(r"^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]").unwrap();
-    // timestamp ms -> raw server translation line (preserving its own timestamp format)
-    let mut trans_map: HashMap<i64, String> = HashMap::new();
-    for line in trans.lines() {
-        let raw = line.trim_end_matches('\r');
-        let (_prefix, rest, times) = strip_leading_times(raw, &tag_re);
-        if times.is_empty() || rest.trim().is_empty() { continue; }
-        for ms in times {
-            trans_map.entry(ms).or_insert_with(|| raw.to_string());
-        }
-    }
+    let trans_map = lrc_trans(orig, trans);
     let mut out: Vec<String> = Vec::new();
     for line in orig.lines() {
         let raw = line.trim_end_matches('\r');
         out.push(raw.to_string());
         let (_prefix, rest, times) = strip_leading_times(raw, &tag_re);
         if times.is_empty() || has_inline_translation(rest) { continue; }
-        let ext = times.iter().find_map(|ms| trans_map.get(ms)).cloned();
+        let ext = times.iter().find_map(|ms| trans_map.get(ms)).map(|v| v.1.clone());
         if let Some(tline) = ext {
             let (_tp, trest, _tt) = strip_leading_times(tline.trim_end_matches('\r'), &tag_re);
             if !trest.trim().is_empty() && trest.trim() != rest.trim() && !out.last().map(|l| l == &tline).unwrap_or(false) {
@@ -392,6 +454,34 @@ pub fn format_download_lyrics(orig: &str, trans: &str, keep_translation: bool) -
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn alternate_timeline_fills_gaps_in_both_directions() {
+        let data = serde_json::json!({
+            "lrc":{"lyric":"[00:01.00]Credit\n[00:05.00]Alpha!\n[00:09.00]Beta\n[00:12.00]Gamma"},
+            "tlyric":{"lyric":"[00:05.00]甲\n[00:12.45]丙"},
+            "yrc":{"lyric":"[7100,800](7100,800,0)Alpha\n[9200,900](9200,900,0)Beta\n[12400,900](12400,900,0)Gamma"},
+            "ytlrc":{"lyric":"[00:09.20]乙"}
+        });
+        let rich = super::netease_tracks(&data,true).0;
+        assert_eq!(rich["word_timed"],true);
+        assert_eq!(rich["lines"][0]["time"],7.1);
+        let (_, orig, trans) = super::netease_tracks(&data,false);
+        for (i, text) in ["甲","乙","丙"].iter().enumerate() {
+            assert_eq!(rich["lines"][i]["trans"].as_str(),Some(*text));
+            for mode in [TranslationMode::Standard,TranslationMode::Classic] {
+                assert_eq!(format_download_lyrics_mode(&orig,&trans,mode).matches(text).count(),1);
+            }
+            assert!(!format_download_lyrics_mode(&orig,&trans,TranslationMode::None).contains(text));
+        }
+    }
+
+    #[test]
+    fn translation_never_borrowed_from_exact_neighbor() {
+        let rich = super::parse_rich("[00:01]A\n[00:01.09]B\n[00:08]C", "[00:01.09]乙\n[00:20]丙");
+        assert_eq!(rich["lines"][0]["trans"],"");
+        assert_eq!(rich["lines"][1]["trans"],"乙");
+        assert_eq!(rich["lines"][2]["trans"],"");
+    }
     use super::{format_bilingual_lrc, format_classic_lrc, format_download_lyrics, format_download_lyrics_mode, format_original_only_lrc, sanitize_lrc_text, TranslationMode};
 
     #[test]

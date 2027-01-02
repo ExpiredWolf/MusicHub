@@ -14,7 +14,8 @@ assert.match(motion, /#playQueuePanel\.hidden\s*\{[^}]*transition-duration/);
 assert.match(motion, /\.play-queue-item\s*\{[^}]*content-visibility:\s*auto/);
 for (const id of ['hero', 'homeQuery', 'homeSearch', 'homeQueue', 'dailyList', 'homePlatformTabs', 'searchInput', 'libraryPlatformBar', 'taskTabs',
   'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
-  'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'setUiAnimations', 'playQualitySelect']) {
+  'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'setUiAnimations', 'playQualitySelect',
+  'playMvBadge', 'playerMvBadge', 'setShowLyricTranslation']) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.equal((html.match(new RegExp(`\\bid="${escaped}"`, 'g')) || []).length, 1, `${id} must exist once`);
 }
@@ -25,4 +26,6 @@ assert.match(css, /prefers-reduced-motion:\s*reduce/);
 assert.match(html, /class="play-icon-btn play-download-btn"/);
 assert.match(css, /#playQualitySelect::picker\(select\)/);
 assert.match(css, /max-width:\s*420px/);
+assert.match(motion,/width:var\(--marker-width/);
+assert.doesNotMatch(motion,/scaleX\(var\(--marker-width/);
 console.log('workspace layout and core controls: ok');

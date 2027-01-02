@@ -446,7 +446,11 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 .track-head > :nth-child(2) { grid-column:2/5; }
 .track-head > :first-child, .track-head > :nth-child(4) { text-align:center; }
 .main .song-list .song-row.track:is(:hover,:focus-within) { background:var(--studio-raised); }
-.track button, .meta-link { padding:0; font:inherit; background:none; color:inherit; border:none; cursor:pointer; }
+.track button:not(.mv-badge), .meta-link { padding:0; font:inherit; background:none; color:inherit; border:none; cursor:pointer; }
+.mv-badge { cursor:pointer; font-family:inherit; }
+.mv-badge:is(:hover,:focus-visible) { box-shadow:0 0 0 2px currentColor; }
+html.hide-translation .play-lyric-trans { display:none; }
+#translationHint { font-size:12px; margin-top:4px; }
 .track .song-cover { width:42px; height:42px; border-radius:5px; }
 .track-name,.track-artists,.track-album,#playTitle .meta-link,#playAlbum .meta-link {
   display:block; min-width:0; max-width:100%; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;

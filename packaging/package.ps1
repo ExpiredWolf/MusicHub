@@ -197,6 +197,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.1.10 播放页音质菜单跟随封面色，修正下载按钮外框。可在「设置 → 界面与显示」关闭液态玻璃按钮。
      v1.1.11 统一界面动画，优化播放列表切歌。可在「设置 → 界面与显示」关闭动画，重启后恢复系统显卡偏好。
      v1.1.12 优化长歌单加载和播放队列滚动，保留原始曲序和批量操作。
+     v1.1.13 改进歌词译文对齐，新增播放页译文开关和官方 MV 入口。修正设置导航，重复启动直接激活原窗口，加强任务期间的电源保护。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 
