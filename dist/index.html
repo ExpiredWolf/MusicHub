@@ -597,6 +597,10 @@
                 <label class="switch"><input type="checkbox" id="setProgressiveCover"><span class="switch-slider"></span></label>
               </div>
               <div class="settings-row">
+                <label class="settings-row-label" for="setLiquidGlass" data-i18n="液态玻璃按钮">液态玻璃按钮</label>
+                <label class="switch"><input type="checkbox" id="setLiquidGlass" checked><span class="switch-slider"></span></label>
+              </div>
+              <div class="settings-row">
                 <label class="settings-row-label" for="setSpectrumEnabled" data-i18n="实时频谱显示">实时频谱显示</label>
                 <select id="setSpectrumEnabled" class="select settings-control">
                   <option value="on">开启</option>
@@ -611,7 +615,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.09</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.10</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
@@ -893,7 +897,7 @@
     <div class="play-top-actions">
       <button class="play-pill-btn play-queue-btn" onclick="togglePlaylistPanel()" title="播放列表" data-i18n-title="播放列表"><morph-icon data-icon="list-music" data-size="15" data-stroke="1.9"></morph-icon><span data-i18n="播放列表">播放列表</span> <span id="playQueueCount">0</span></button>
       <button class="play-pill-btn fav-pill-btn" id="playFavBtn" onclick="toggleFavorite()" title="收藏（暂无播放歌曲）" aria-label="收藏（暂无播放歌曲）" aria-pressed="false" disabled><morph-icon id="playFavIcon" data-icon="heart" data-size="15" data-stroke="1.9"></morph-icon><span class="fav-label" id="playFavText">收藏</span></button>
-      <button class="play-pill-btn play-download-btn" onclick="playerDownload()" title="下载当前歌曲" data-i18n-title="下载当前歌曲"><morph-icon data-icon="download" data-size="18" data-stroke="1.9"></morph-icon></button>
+      <button class="play-icon-btn play-download-btn" onclick="playerDownload()" title="下载当前歌曲" data-i18n-title="下载当前歌曲"><morph-icon data-icon="download" data-size="18" data-stroke="1.9"></morph-icon></button>
       <button class="play-icon-btn" id="playFullscreenBtn" onclick="toggleFullscreenFromPlay()" title="全屏" data-i18n-title="全屏" aria-label="全屏" data-i18n-aria-label="全屏"><morph-icon id="playFullscreenIcon" data-icon="maximize" data-size="16" data-stroke="2"></morph-icon></button>
       <button class="play-icon-btn" onclick="closePlayerView()" title="收起" data-i18n-title="收起"><morph-icon data-icon="x" data-size="18" data-stroke="2"></morph-icon></button>
     </div>

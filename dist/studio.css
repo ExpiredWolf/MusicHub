@@ -484,7 +484,66 @@ html[data-theme="light"] .track-quality { color:#925300; }
 #playBtn { width:56px; height:36px; border-radius:24px; }
 #playToggleBtn { width:70px; height:46px; border-radius:26px; }
 .download-icon { flex:none; width:34px; height:34px; }
-#playView .play-download-btn { width:36px; padding:0; justify-content:center; }
+#playView .play-top .play-icon-btn { padding:0; aspect-ratio:1; border-radius:50%; place-items:center; }
+#playView .play-top .play-icon-btn morph-icon { display:flex; }
+/* The player always uses the artwork palette, including in a light workspace. */
+#playQualitySelect {
+  color-scheme:dark; color:#fff; border-radius:18px; padding:8px 12px;
+  background-color:rgba(12,12,16,.58);
+  background-color:color-mix(in srgb,rgb(var(--theme-rgb)) 16%,rgba(12,12,16,.68));
+  font-weight:550; min-width:0; text-overflow:ellipsis; cursor:pointer;
+}
+#playQualitySelect:focus-visible { outline:2px solid rgb(var(--theme-rgb)); }
+#playQualitySelect option {
+  color:#fff; background-color:#202027;
+  background-color:color-mix(in srgb,rgb(var(--theme-rgb)) 13%,#141419);
+}
+@supports (appearance:base-select) {
+  #playQualitySelect, #playQualitySelect::picker(select) { appearance:base-select; }
+  #playQualitySelect { align-items:center; gap:10px; white-space:nowrap; overflow:hidden; }
+  #playQualitySelect::picker-icon { color:inherit; font-size:10px; }
+  #playQualitySelect::picker(select) {
+    color:white; background:color-mix(in srgb,rgb(var(--theme-rgb)) 13%,#141419);
+    border:0; border-radius:15px; padding:5px; margin-block:6px;
+    max-height:min(55vh,360px); min-width:min(180px,85vw);
+    box-shadow:0 12px 35px #0005,inset 0 1px 1px #fff3;
+  }
+  #playQualitySelect option { background:transparent; padding:8px 10px; border-radius:10px; font-size:13px; }
+  #playQualitySelect option:is(:hover,:focus-visible) { background:rgba(var(--theme-rgb),.19); }
+  #playQualitySelect option:checked { background:rgb(var(--theme-rgb)); color:#101014; }
+}
+
+/* Keep list rows and text links flat. Only action surfaces sample the backdrop. */
+html.liquid-glass {
+  --glint:rgba(255,255,255,.16);
+  --rim:rgba(255,255,255,.26);
+  --shade:rgba(0,0,0,.18);
+}
+html.liquid-glass[data-theme="light"] {
+  --glint:rgba(255,255,255,.56); --rim:rgba(255,255,255,.9); --shade:rgba(0,0,0,.09);
+}
+html.liquid-glass #playView {
+  --glint:rgba(255,255,255,.2); --rim:rgba(255,255,255,.36); --shade:rgba(0,0,0,.19);
+}
+html.liquid-glass #playView :is(.play-icon-btn,.play-pill-btn,.play-mode-btn,.play-ctrl:not(.primary)):not(.is-fav) {
+  background-color:rgba(25,24,30,.24);
+}
+html.liquid-glass #playView :is(.play-icon-btn,.play-pill-btn,.play-mode-btn,.play-ctrl:not(.primary)):hover {
+  background-color:rgba(var(--theme-rgb),.26);
+}
+html.liquid-glass body :is(.btn,.avatar-btn,.task-ctl-btn,.task-tool-btn,.play-icon-btn,.play-pill-btn,.play-ctrl,.play-mode-btn,#playQualitySelect,#playerBar .icon-btn,#playerQuality,.tab.active,.nav-item.active) {
+  backdrop-filter:blur(15px) saturate(150%);
+  background-image:radial-gradient(ellipse at 18% -20%,var(--glint),transparent 67%),
+    linear-gradient(145deg,transparent 48%,rgba(255,255,255,.07) 100%);
+  box-shadow:inset 0 1px 1px var(--rim),inset 1px 0 1px #ffffff14,
+    inset -1px -1px 1px #ffffff17,0 3px 9px var(--shade);
+}
+html.liquid-glass body :is(.btn,.avatar-btn,.task-ctl-btn,.task-tool-btn,.play-icon-btn,.play-pill-btn,.play-ctrl,.play-mode-btn,#playQualitySelect,#playerBar .icon-btn,#playerQuality):hover:not(:disabled) {
+  box-shadow:inset 0 1px 2px var(--rim),inset 0 -2px 7px var(--glint),0 4px 13px var(--shade);
+}
+html.liquid-glass body :is(.btn,.play-icon-btn,.play-pill-btn,.play-ctrl,.play-mode-btn,#playerBar .icon-btn):active:not(:disabled) {
+  box-shadow:inset 0 2px 6px var(--shade),inset 0 -1px 1px var(--rim);
+}
 #playQueuePanel { transition:transform .24s ease-out,opacity .2s,visibility .24s; }
 #playQueuePanel.hidden { display:flex!important; visibility:hidden; pointer-events:none; transform:translateX(100%); opacity:0; }
 @media(prefers-reduced-motion:reduce) {

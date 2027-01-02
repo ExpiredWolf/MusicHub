@@ -1374,6 +1374,7 @@ struct Settings {
     language: String,
     coverflow_lyrics: String,
     spectrum_enabled: bool,
+    liquid_glass: bool,
     auto_number: bool,
     /// Delete the downloaded audio file when its download record is removed.
     delete_file_on_record_remove: bool,
@@ -1427,6 +1428,7 @@ impl Default for Settings {
             language: "auto".into(),
             coverflow_lyrics: "auto".into(),
             spectrum_enabled: true,
+            liquid_glass: true,
             auto_number: false,
             delete_file_on_record_remove: true,
             convert_format: "mp3".into(),
@@ -6035,6 +6037,9 @@ mod fuzzy_match_tests {
         assert!(login_available("MUSIC_U=abc", false));
         assert!(login_available("", true));
         let d = Settings::default();
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().liquid_glass);
+        let flat: Settings = serde_json::from_str(r#"{"liquid_glass":false}"#).unwrap();
+        assert_eq!(serde_json::to_value(flat).unwrap()["liquid_glass"], false);
         assert_eq!(d.repair_match_mode, "exact");
         assert!(d.metadata_write && d.write_cover && d.repair_cover);
         assert!(!d.hq_cover && d.cover_limit == 500);

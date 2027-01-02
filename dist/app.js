@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.9');
+  const display = formatAppVersion(v || '1.1.10');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -3857,6 +3857,7 @@ function effectiveTheme() {
 }
 function applyThemeSetting() {
   const theme = effectiveTheme();
+  document.documentElement.classList.toggle('liquid-glass', state.settings?.liquid_glass !== false);
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themePref = (state.settings && state.settings.theme) || 'system';
   document.documentElement.style.colorScheme = theme;
@@ -3972,6 +3973,7 @@ function renderSettings() {
   set('setLanguage', normalizeLangPref(s.language));
   set('setCoverflowLyrics', s.coverflow_lyrics || 'auto');
   set('setSpectrumEnabled', s.spectrum_enabled === false ? 'off' : 'on');
+  set('setLiquidGlass', s.liquid_glass !== false);
   set('setAutoNumber', s.auto_number ? 'on' : 'off');
   set('setProgressiveCover', s.progressive_cover !== false);
   set('setDeleteFileWithRecord', s.delete_file_on_record_remove !== false);
@@ -4102,6 +4104,7 @@ function collectSettingsFromDom() {
     qq_naming: ($('setQqNaming') ? $('setQqNaming').value.trim() : '') || cur.qq_naming || NAMING_DEFAULT,
     language: normalizeLangPref($('setLanguage') ? $('setLanguage').value : (cur.language || 'auto')),
     progressive_cover: chk('setProgressiveCover', cur.progressive_cover !== false),
+    liquid_glass: chk('setLiquidGlass', cur.liquid_glass !== false),
     coverflow_lyrics: $('setCoverflowLyrics') ? $('setCoverflowLyrics').value : (cur.coverflow_lyrics || 'auto'),
     spectrum_enabled: $('setSpectrumEnabled') ? $('setSpectrumEnabled').value !== 'off' : (cur.spectrum_enabled !== false),
     auto_number: $('setAutoNumber') ? $('setAutoNumber').value === 'on' : !!cur.auto_number,
@@ -5454,6 +5457,10 @@ function resetPlayerControlsIdleTimer() {
   playIdleTimer = setTimeout(() => {
     playIdleTimer = null;
     if (!playerControlsIdleAllowed()) return;
+    if (CSS.supports('selector(select:open)') && $('playQualitySelect').matches(':open')) {
+      resetPlayerControlsIdleTimer();
+      return;
+    }
     const pv = $('playView');
     if (pv) pv.classList.add('controls-idle');
     updateIdleSpectrumShift();
@@ -6727,6 +6734,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // on a touch tap (and keep them hidden until hover with a mouse).
   document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, { capture: true, passive: true });
   // Settings auto-save (no explicit save button anymore).
+  $('setLiquidGlass').addEventListener('change', () => autoSaveSettings(true));
   ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairMetaWrite', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;

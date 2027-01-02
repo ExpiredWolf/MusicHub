@@ -9,7 +9,7 @@ const css = fs.readFileSync(path.join(root, 'studio.css'), 'utf8');
 assert.match(html, /href="studio\.css"/);
 for (const id of ['hero', 'homeQuery', 'homeSearch', 'homeQueue', 'dailyList', 'homePlatformTabs', 'searchInput', 'libraryPlatformBar', 'taskTabs',
   'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
-  'playerBar', 'playView', 'coverFlow', 'aboutVersion']) {
+  'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'playQualitySelect']) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.equal((html.match(new RegExp(`\\bid="${escaped}"`, 'g')) || []).length, 1, `${id} must exist once`);
 }
@@ -17,5 +17,7 @@ for (const view of ['search', 'library', 'downloads']) {
   assert.match(html, new RegExp(`class="home-shortcut"[^>]*switchView\\('${view}'\\)`));
 }
 assert.match(css, /prefers-reduced-motion:\s*reduce/);
+assert.match(html, /class="play-icon-btn play-download-btn"/);
+assert.match(css, /#playQualitySelect::picker\(select\)/);
 assert.match(css, /max-width:\s*420px/);
 console.log('workspace layout and core controls: ok');
