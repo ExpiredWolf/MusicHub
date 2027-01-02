@@ -442,6 +442,19 @@ fn album_of<'a>(v: &'a Value) -> &'a Value {
 
 pub fn normalize_song(v: &Value) -> Value {
     let al = album_of(v);
+    let artists: Vec<_> = v["ar"].as_array().or_else(|| v["artists"].as_array())
+        .into_iter().flatten().map(|a| json!({"name":a["name"], "id":a["id"]})).collect();
+    let level = v["privilege"]["maxBrLevel"].as_str().or_else(|| v["maxBrLevel"].as_str());
+    let quality = [
+        ("jymaster", "超清母带"), ("sky", "沉浸环绕"), ("dolby", "杜比全景声"),
+        ("jyeffect", "高清臻音"), ("hires", "高解析"), ("lossless", "无损"),
+        ("exhigh", "极高"), ("higher", "较高"), ("standard", "标准"),
+    ].into_iter().find(|(code,_)| level == Some(*code)).map(|(_,name)| name)
+        .or_else(|| [("jm","超清母带"),("sky","沉浸环绕"),("dolby","杜比全景声"),
+            ("je","高清臻音"),("hr","高解析"),("sq","无损"),("h","极高"),("hMusic","极高"),
+            ("m","较高"),("mMusic","较高"),("l","标准"),("lMusic","标准")]
+            .into_iter().find(|(key,_)| v[*key]["size"].as_u64().unwrap_or(0)>0 ||
+                v[*key]["br"].as_u64().unwrap_or(0)>0).map(|(_,name)| name));
     let dt = if v["dt"].as_i64().unwrap_or(0) > 0 { v["dt"].as_i64().unwrap_or(0) } else { v["duration"].as_i64().unwrap_or(0) };
     // NetEase fee: 1 = VIP, 4 = paid album, 8 = standard free / VIP high quality.
     let fee = v["fee"].as_i64().or_else(|| v["privilege"]["fee"].as_i64()).unwrap_or(0);
@@ -450,6 +463,9 @@ pub fn normalize_song(v: &Value) -> Value {
         "id": v["id"].as_i64().unwrap_or(0),
         "name": v["name"].as_str().unwrap_or("未知歌曲"),
         "artist": join_artists(v),
+        "artists": artists,
+        "album_id": al["id"],
+        "max_quality": quality,
         "album": al["name"].as_str().unwrap_or(""),
         "pic": al["picUrl"].as_str().unwrap_or(""),
         "duration": dt / 1000,

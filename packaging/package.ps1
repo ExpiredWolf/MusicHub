@@ -193,6 +193,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.1.06 首页增加搜索和播放列表，调整导航及播放控件，修正接口错误和播放状态提示。
      v1.1.07 歌单和搜索等列表记住浏览位置，设置和账号页重新进入时回到顶部。全屏频谱分层显示左右声道。
      v1.1.08 快捷方式提示更新为「有趣的全能音乐下载播放工具喵~」。
+     v1.1.09 设置支持连续滚动和分类定位。可从歌曲列表收藏、下载或查看艺术家和专辑，点击底栏封面进入播放页。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 

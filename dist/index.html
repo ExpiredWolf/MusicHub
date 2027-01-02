@@ -133,7 +133,7 @@
     <section class="view" id="view-search">
       <div class="panel search-panel">
         <div class="search-row">
-          <input id="searchInput" class="input input-lg" placeholder="搜索歌曲、专辑、艺术家…  也可以粘贴歌曲链接 / ID" data-i18n-placeholder="搜索歌曲、专辑、艺术家…  也可以粘贴歌曲链接 / ID">
+          <input id="searchInput" type="search" autocomplete="off" spellcheck="false" class="input input-lg" placeholder="搜索歌曲、专辑、艺术家…  也可以粘贴歌曲链接 / ID" data-i18n-placeholder="搜索歌曲、专辑、艺术家…  也可以粘贴歌曲链接 / ID">
           <button class="btn btn-primary" onclick="doSearch()" data-i18n="搜索">搜索</button>
           <button class="btn btn-ghost" onclick="parseLink()" data-i18n="解析链接">解析链接</button>
         </div>
@@ -150,7 +150,7 @@
       </div>
       <div id="searchDetail" class="panel search-detail hidden">
         <div class="search-detail-head">
-          <button class="btn btn-ghost btn-sm btn-with-icon" onclick="closeSearchDetail()"><morph-icon data-icon="chevron-left" data-size="14" data-stroke="2"></morph-icon><span data-i18n="返回">返回</span></button>
+          <button class="btn btn-ghost btn-sm btn-with-icon" onclick="returnFromDetail()"><morph-icon data-icon="chevron-left" data-size="14" data-stroke="2"></morph-icon><span data-i18n="返回">返回</span></button>
           <div class="search-detail-main">
             <img id="searchDetailCover" class="search-detail-cover" alt="" decoding="async">
             <div class="search-detail-copy">
@@ -159,7 +159,7 @@
               <p class="muted small" id="searchDetailDesc"></p>
             </div>
           </div>
-          <button class="btn btn-primary btn-sm btn-with-icon" id="searchDetailBatchBtn" onclick="batchDownloadSearchDetail()"><morph-icon data-icon="download" data-size="14" data-stroke="2"></morph-icon><span data-i18n="批量下载">批量下载</span></button>
+          <button class="icon-btn download-icon" id="searchDetailBatchBtn" onclick="batchDownloadSearchDetail()" title="批量下载" data-i18n-title="批量下载"><morph-icon data-icon="download"></morph-icon></button>
         </div>
         <div id="searchDetailList" class="song-list"></div>
       </div>
@@ -185,7 +185,7 @@
           <div class="section-head compact">
             <div><h2 data-i18n="我喜欢的音乐">我喜欢的音乐</h2><p class="muted" id="likedSub">登录后查看</p></div>
             <div class="song-actions">
-              <button class="btn btn-ghost btn-sm" onclick="batchDownloadLiked()" data-i18n="批量下载">批量下载</button>
+              <button class="icon-btn download-icon" onclick="batchDownloadLiked()" title="批量下载" data-i18n-title="批量下载"><morph-icon data-icon="download"></morph-icon></button>
               <button class="btn btn-ghost btn-sm" onclick="loadLibrary(true)" data-i18n="手动刷新">手动刷新</button>
             </div>
           </div>
@@ -199,7 +199,7 @@
         </div>
         <div class="panel library-pane hidden" id="libraryPane-tracks">
           <div class="library-tracks-head">
-            <button class="btn btn-primary btn-sm btn-with-icon" onclick="batchDownloadCurrentPlaylist()"><morph-icon data-icon="download" data-size="14" data-stroke="2"></morph-icon><span data-i18n="批量下载歌单">批量下载歌单</span></button>
+            <button class="icon-btn download-icon" onclick="batchDownloadCurrentPlaylist()" title="批量下载歌单" data-i18n-title="批量下载歌单"><morph-icon data-icon="download"></morph-icon></button>
           </div>
           <div id="playlistTracks" class="song-list scroll-list empty-state"></div>
         </div>
@@ -209,12 +209,8 @@
     <!-- SETTINGS -->
     <section class="view" id="view-settings">
       <div class="settings-autosave-row"><span class="muted small" data-i18n="所有更改都会自动保存">所有更改都会自动保存</span></div>
+      <nav id="settingsTabs" aria-label="设置"></nav>
       <div class="settings-tree">
-        <div class="tabs settings-tabs" id="settingsTabs" role="tablist">
-          <button class="tab settings-tab active" data-settings-tab="download" onclick="switchSettingsTab('download')"><morph-icon data-icon="download" data-size="15" data-stroke="2"></morph-icon><span data-i18n="下载">下载</span></button>
-          <button class="tab settings-tab" data-settings-tab="tools" onclick="switchSettingsTab('tools')"><morph-icon data-icon="wrench" data-size="15" data-stroke="2"></morph-icon><span data-i18n="转换与修复">转换与修复</span></button>
-          <button class="tab settings-tab" data-settings-tab="playback" onclick="switchSettingsTab('playback')"><morph-icon data-icon="settings" data-size="15" data-stroke="2"></morph-icon><span data-i18n="播放与个性化">播放与个性化</span></button>
-        </div>
         <div class="settings-pane" data-settings-pane="download">
           <section class="settings-group">
             <h3 class="settings-l2" data-i18n="音频">音频</h3>
@@ -416,7 +412,7 @@
             </div>
           </section>
         </div>
-        <div class="settings-pane hidden" data-settings-pane="tools">
+        <div class="settings-pane" data-settings-pane="tools">
           <section class="settings-group">
             <h3 class="settings-l2" data-i18n="转码默认设置">转码默认设置</h3>
             <div class="settings-group-body">
@@ -554,7 +550,7 @@
             </div>
           </section>
         </div>
-        <div class="settings-pane hidden" data-settings-pane="playback">
+        <div class="settings-pane" data-settings-pane="playback">
           <section class="settings-group">
             <div class="settings-row settings-row-top">
               <div class="settings-row-text">
@@ -615,7 +611,7 @@
         <div class="song-meta" id="settingsNote"></div>
       </div>
       <div class="panel settings-note" style="margin-top:16px">
-        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.08</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
+        <div class="song-meta"><b>MusicHub</b> <span id="aboutVersion">v1.1.09</span> · <span data-i18n="64 位 Windows 8.1 / 10 / 11">64 位 Windows 8.1 / 10 / 11</span> · <span data-i18n="网易云音乐 &amp; QQ 音乐">网易云音乐 &amp; QQ 音乐</span></div>
       </div>
       <div class="panel settings-note settings-github" id="settingsGithub" style="margin-top:16px">
         <img id="githubAvatar" class="github-avatar" alt="GitHub" referrerpolicy="no-referrer">
@@ -863,7 +859,7 @@
 </div>
 
 <div class="player-bar" id="playerBar">
-  <div class="player-cover-wrap clickable" id="playerCoverWrap" onclick="openPlayerView()">
+  <div class="player-cover-wrap clickable" id="playerCoverWrap" role="button" tabindex="0" title="播放页" data-i18n-title="播放页" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();this.click()}" onclick="openPlayerView()">
     <img id="playerCover" class="player-cover" alt="">
     <morph-icon class="player-cover-fallback" data-icon="audio-lines" data-size="20" data-stroke="1.8"></morph-icon>
   </div>
@@ -884,8 +880,7 @@
   <div class="player-actions">
     <button class="icon-btn fav-btn" id="playerFavBtn" onclick="toggleFavorite()" title="收藏（暂无播放歌曲）" aria-label="收藏（暂无播放歌曲）" aria-pressed="false" disabled><morph-icon id="playerFavIcon" data-icon="heart" data-size="17" data-stroke="2"></morph-icon></button>
     <select id="playerQuality" class="select" title="播放音质" data-i18n-title="播放音质"></select>
-    <button class="btn btn-ghost btn-sm" onclick="openPlayerView()" data-i18n="播放页">播放页</button>
-    <button class="btn btn-primary btn-sm" onclick="playerDownload()" data-i18n="下载">下载</button>
+    <button class="icon-btn download-icon" onclick="playerDownload()" title="下载当前歌曲" data-i18n-title="下载当前歌曲"><morph-icon data-icon="download"></morph-icon></button>
   </div>
 </div>
 
@@ -898,7 +893,7 @@
     <div class="play-top-actions">
       <button class="play-pill-btn play-queue-btn" onclick="togglePlaylistPanel()" title="播放列表" data-i18n-title="播放列表"><morph-icon data-icon="list-music" data-size="15" data-stroke="1.9"></morph-icon><span data-i18n="播放列表">播放列表</span> <span id="playQueueCount">0</span></button>
       <button class="play-pill-btn fav-pill-btn" id="playFavBtn" onclick="toggleFavorite()" title="收藏（暂无播放歌曲）" aria-label="收藏（暂无播放歌曲）" aria-pressed="false" disabled><morph-icon id="playFavIcon" data-icon="heart" data-size="15" data-stroke="1.9"></morph-icon><span class="fav-label" id="playFavText">收藏</span></button>
-      <button class="play-pill-btn play-download-btn" onclick="playerDownload()" title="下载当前歌曲" data-i18n-title="下载当前歌曲"><morph-icon data-icon="download" data-size="15" data-stroke="1.9"></morph-icon><span class="dl-label" data-i18n="下载">下载</span></button>
+      <button class="play-pill-btn play-download-btn" onclick="playerDownload()" title="下载当前歌曲" data-i18n-title="下载当前歌曲"><morph-icon data-icon="download" data-size="18" data-stroke="1.9"></morph-icon></button>
       <button class="play-icon-btn" id="playFullscreenBtn" onclick="toggleFullscreenFromPlay()" title="全屏" data-i18n-title="全屏" aria-label="全屏" data-i18n-aria-label="全屏"><morph-icon id="playFullscreenIcon" data-icon="maximize" data-size="16" data-stroke="2"></morph-icon></button>
       <button class="play-icon-btn" onclick="closePlayerView()" title="收起" data-i18n-title="收起"><morph-icon data-icon="x" data-size="18" data-stroke="2"></morph-icon></button>
     </div>

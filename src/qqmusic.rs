@@ -112,6 +112,10 @@ pub fn cover_url(song: &Value, size: u32) -> String {
 }
 
 pub fn normalize(song: &Value) -> Value {
+    let artists: Vec<_> = song["singer"].as_array().into_iter().flatten()
+        .map(|a| json!({"name":a["name"],"mid":a["mid"],"id":a["id"]})).collect();
+    let quality = QQ_QUALITY_LADDER.iter().find(|code| expected_size(song,code).is_some())
+        .map(|code| quality_label(code));
     let mid = song["mid"].as_str().unwrap_or("").to_string();
     let album = &song["album"];
     let album_mid = album["mid"].as_str().unwrap_or("");
@@ -129,6 +133,8 @@ pub fn normalize(song: &Value) -> Value {
         "media_mid": media_mid,
         "name": song["name"].as_str().or_else(|| song["title"].as_str()).unwrap_or("未知歌曲"),
         "artist": join_artists(song),
+        "artists": artists,
+        "max_quality": quality,
         "album": album["name"].as_str().unwrap_or(""),
         "album_mid": album_mid,
         "pic": pic,
