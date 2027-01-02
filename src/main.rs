@@ -1094,6 +1094,10 @@ fn default_qq_dir() -> String {
     known_music_dir().join("Music_Hub").join("QQ_Music_Download").to_string_lossy().to_string()
 }
 
+fn default_mv_dir() -> String {
+    known_music_dir().join("Music_Hub").join("MV_Download").to_string_lossy().to_string()
+}
+
 /// Previous default folders. Kept only to migrate existing settings that still
 /// point at the old defaults; user-customized paths are never touched.
 fn legacy_netease_dir() -> String {
@@ -1248,6 +1252,39 @@ fn resolve_download_dir(settings: &mut Settings, is_qq: bool) -> (PathBuf, Optio
     (dir, warning)
 }
 
+/// Resolve the MV destination independently from both audio download folders.
+fn resolve_mv_dir(settings: &mut Settings) -> (PathBuf, Option<String>) {
+    let configured = settings.mv_dir.trim().to_string();
+    let last_valid = settings.mv_last_valid_dir.trim().to_string();
+    let default = default_mv_dir();
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !configured.is_empty() { candidates.push(PathBuf::from(&configured)); }
+    if !last_valid.is_empty() { candidates.push(PathBuf::from(&last_valid)); }
+    candidates.push(PathBuf::from(&default));
+    let mut chosen: Option<PathBuf> = None;
+    for c in candidates {
+        if ensure_writable_dir(&c) { chosen = Some(c); break; }
+    }
+    let dir = match chosen {
+        Some(d) => d,
+        None => {
+            let d = PathBuf::from(&default);
+            let _ = std::fs::create_dir_all(&d);
+            d
+        }
+    };
+    let chosen_str = dir.to_string_lossy().to_string();
+    let mut warning = None;
+    if !configured.is_empty() && chosen_str != configured {
+        warning = Some(format!("原 MV 保存目录无效，已自动回退到上一个有效路径：{chosen_str}"));
+    }
+    if settings.mv_last_valid_dir != chosen_str {
+        settings.mv_last_valid_dir = chosen_str;
+        let _ = persist_settings(settings);
+    }
+    (dir, warning)
+}
+
 fn format_khz(sr_hz: u32) -> String {
     let mut s = format!("{:.1}", sr_hz as f64 / 1000.0);
     if s.ends_with(".0") { s.truncate(s.len() - 2); }
@@ -1391,6 +1428,9 @@ struct Settings {
     qq_naming: String,
     netease_last_valid_dir: String,
     qq_last_valid_dir: String,
+    /// Separate destination for downloaded MVs (blank = default Music_Hub/MV_Download).
+    mv_dir: String,
+    mv_last_valid_dir: String,
     language: String,
     coverflow_lyrics: String,
     spectrum_enabled: bool,
@@ -1447,6 +1487,8 @@ impl Default for Settings {
             qq_naming: default_naming(),
             netease_last_valid_dir: String::new(),
             qq_last_valid_dir: String::new(),
+            mv_dir: default_mv_dir(),
+            mv_last_valid_dir: String::new(),
             language: "auto".into(),
             coverflow_lyrics: "auto".into(),
             spectrum_enabled: true,
@@ -1633,6 +1675,13 @@ fn load_settings() -> Settings {
     if s.qq_last_valid_dir.trim().is_empty() || old_qq_dirs.iter().any(|d| same_dir(&s.qq_last_valid_dir, d)) {
         if s.qq_last_valid_dir != new_qq { s.qq_last_valid_dir = new_qq; changed = true; }
     }
+    let new_mv = default_mv_dir();
+    if s.mv_dir.trim().is_empty() {
+        if s.mv_dir != new_mv { s.mv_dir = new_mv.clone(); changed = true; }
+    }
+    if s.mv_last_valid_dir.trim().is_empty() {
+        if s.mv_last_valid_dir != new_mv { s.mv_last_valid_dir = new_mv; changed = true; }
+    }
     if changed { let _ = persist_settings(&s); }
     s
 }
@@ -1813,7 +1862,7 @@ fn get_settings() -> Settings { load_settings() }
 
 #[tauri::command]
 fn get_default_dirs() -> Value {
-    json!({"ne": default_netease_dir(), "qq": default_qq_dir(), "naming": default_naming()})
+    json!({"ne": default_netease_dir(), "qq": default_qq_dir(), "mv": default_mv_dir(), "naming": default_naming()})
 }
 
 #[tauri::command]
@@ -1847,6 +1896,157 @@ fn mv_only_opens_valid_platform_ids() {
     assert_eq!(qqmusic::normalize(&json!({"mv":{"vid":"a0123456789"}}))["mv_id"],"a0123456789");
 }
 
+#[test]
+fn mv_variants_prefer_exact_quality_then_best() {
+    let detail = json!({"variants":[
+        {"quality":"1080","label":"1080P","url":"https://example.invalid/a.mp4"},
+        {"quality":"720","label":"720P","url":"https://example.invalid/b.mp4"}
+    ]});
+    assert_eq!(pick_mv_variant(&detail, Some("720")).unwrap()["label"], "720P");
+    assert_eq!(pick_mv_variant(&detail, None).unwrap()["label"], "1080P");
+    assert_eq!(pick_mv_variant(&detail, Some("240")).unwrap()["label"], "1080P");
+    assert!(pick_mv_variant(&json!({"variants":[]}), None).is_err());
+}
+
+async fn resolve_mv(state: &AppState, source: &str, id: &str) -> Result<Value, String> {
+    match source {
+        "qq" => qqmusic::mv_detail(&state.client, &qq_of(state)?, id).await,
+        "ne" => {
+            let mv_id: i64 = id.parse().map_err(|_| "无效的 MV 编号".to_string())?;
+            netease::mv_detail(&state.client, mv_id, &cookie_of(state)).await
+        }
+        _ => Err("不支持的 MV 来源".into()),
+    }
+}
+
+fn pick_mv_variant<'a>(detail: &'a Value, quality: Option<&str>) -> Result<&'a Value, String> {
+    let list = detail["variants"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let chosen = quality.and_then(|q| list.iter().find(|v| v["quality"].as_str() == Some(q))).or_else(|| list.first());
+    match chosen {
+        Some(v) => Ok(v),
+        None => Err("该 MV 当前账号无法播放或下载（可能需要会员或已下架）".to_string()),
+    }
+}
+
+#[tauri::command]
+async fn get_mv_detail(state: State<'_, AppState>, source: String, id: String) -> Result<Value, String> {
+    resolve_mv(&state, &source, &id).await
+}
+
+/// Download the platform-provided MV stream, remux it losslessly with FFmpeg
+/// and verify that both tracks kept their original timeline before publishing.
+#[tauri::command]
+async fn download_mv(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+    id: String,
+    quality: Option<String>,
+) -> Result<Value, String> {
+    let _guard = DownloadGuard::acquire(&app);
+    let ctl_key = format!("mv:{source}:{id}");
+    let mut ctl = DownloadCtl::register(&ctl_key);
+    let detail = resolve_mv(&state, &source, &id).await?;
+    let chosen = pick_mv_variant(&detail, quality.as_deref())?.clone();
+    let url = chosen["url"].as_str().unwrap_or("").to_string();
+    if url.is_empty() { return Err("无可用 MV 下载地址".into()); }
+    let chosen_quality = chosen["quality"].as_str().unwrap_or("").to_string();
+    let label = chosen["label"].as_str().unwrap_or("MV").to_string();
+    let is_qq = source == "qq";
+    let mut settings = load_settings();
+    let (dir, dir_warning) = resolve_mv_dir(&mut settings);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 MV 保存目录: {e}"))?;
+    let title = detail["name"].as_str().unwrap_or("MV").to_string();
+    let artist = detail["artist"].as_str().unwrap_or("").to_string();
+    let template = if is_qq { settings.qq_naming.clone() } else { settings.netease_naming.clone() };
+    let base = format_song_name(&template, &title, &artist, "");
+    let (part, _part_guard) = claim_part_path(&dir, &format!("mv-{source}-{id}"), "mp4");
+    let referer = if is_qq { "https://y.qq.com/" } else { "https://music.163.com/" };
+    let event_key = ctl_key.clone();
+    let ev_source = source.clone();
+    let ev_id = id.clone();
+    let ev_title = title.clone();
+    let mut on_event = |ev: &DlEvent| {
+        let mut obj = serde_json::Map::new();
+        obj.insert("task_key".into(), json!(event_key));
+        obj.insert("source".into(), json!(ev_source));
+        obj.insert("id".into(), json!(ev_id));
+        obj.insert("title".into(), json!(ev_title));
+        obj.insert("stage".into(), json!(ev.stage));
+        obj.insert("received".into(), json!(ev.received));
+        obj.insert("total".into(), json!(ev.total));
+        obj.insert("percent".into(), json!(ev.percent));
+        obj.insert("speed".into(), json!(ev.speed));
+        obj.insert("eta".into(), ev.eta.map(|v| json!(v)).unwrap_or(Value::Null));
+        if let Some(m) = &ev.message { obj.insert("message".into(), json!(m)); }
+        if let Some(e) = &ev.error { obj.insert("error".into(), json!(e)); }
+        let _ = app.emit("mv-progress", Value::Object(obj));
+    };
+    // Signed MV links expire; refresh with a fresh official lookup on retry.
+    let refresh_client = state.client.clone();
+    let refresh_cookie = cookie_of(&state);
+    let refresh_cred = state.qq.lock().unwrap().clone();
+    let refresh_source = source.clone();
+    let refresh_id = id.clone();
+    let refresh_quality = chosen_quality.clone();
+    let mut refresh = move || -> DlUrlFuture {
+        let client = refresh_client.clone();
+        let cookie = refresh_cookie.clone();
+        let cred = refresh_cred.clone();
+        let src = refresh_source.clone();
+        let sid = refresh_id.clone();
+        let quality = refresh_quality.clone();
+        Box::pin(async move {
+            let fresh = if src == "qq" {
+                let cred = cred.ok_or_else(|| "QQ 音乐登录状态已失效".to_string())?;
+                qqmusic::mv_detail(&client, &cred, &sid).await?
+            } else {
+                let mv_id: i64 = sid.parse().map_err(|_| "无效的 MV 编号".to_string())?;
+                netease::mv_detail(&client, mv_id, &cookie).await?
+            };
+            let v = pick_mv_variant(&fresh, Some(&quality))?;
+            let u = v["url"].as_str().unwrap_or("").to_string();
+            if u.is_empty() { return Err("无可用 MV 下载地址".to_string()); }
+            Ok((u, v["size"].as_u64().filter(|s| *s > 0)))
+        })
+    };
+    let size_hint = chosen["size"].as_u64().filter(|s| *s > 0);
+    let received = match stream_download_resilient(
+        media_client(), &url, referer, &part, size_hint, false, false, &dir,
+        &mut ctl.cancel, &mut ctl.pause, &mut on_event, &mut refresh,
+    ).await {
+        Ok(n) => n,
+        Err(DlError::Cancelled) => { let _ = std::fs::remove_file(&part); return Err("已取消下载".to_string()); }
+        Err(DlError::Fatal(msg)) => return Err(msg),
+    };
+    let _ = app.emit("mv-progress", json!({
+        "task_key": ctl_key, "source": source, "id": id, "stage": "muxing",
+        "received": received, "total": received, "percent": 100
+    }));
+    let ffmpeg = media::ffmpeg_path()?;
+    let out_part = dir.join(format!(".mv-{}-{}-{}.part", std::process::id(), chrono::Utc::now().timestamp_millis(), ctl_key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>()));
+    let src_part = part.clone();
+    let dst_part = out_part.clone();
+    let remux = tauri::async_runtime::spawn_blocking(move || media::remux_mv(&ffmpeg, &src_part, &dst_part)).await
+        .map_err(|e| format!("MV 处理线程异常: {e}"));
+    let checked = match remux {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => { let _ = std::fs::remove_file(&out_part); let _ = std::fs::remove_file(&part); return Err(e); }
+        Err(e) => { let _ = std::fs::remove_file(&out_part); return Err(e); }
+    };
+    let _ = std::fs::remove_file(&part);
+    let path = finalize_download(&out_part, &dir, &base, "mp4")?;
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(received);
+    Ok(json!({
+        "path": path.to_string_lossy(), "dir": dir.to_string_lossy(),
+        "name": title, "source": source, "quality": chosen_quality, "label": label,
+        "size": size, "duration_ms": checked["duration_ms"], "video_ms": checked["video_ms"],
+        "audio_ms": checked["audio_ms"], "source_delta_ms": checked["source_delta_ms"],
+        "output_delta_ms": checked["output_delta_ms"],
+        "warning": dir_warning.unwrap_or_default(),
+    }))
+}
+
 #[tauri::command]
 fn open_download_folder(path: String) -> Result<(), String> {
     let raw = path.trim();
@@ -1871,9 +2071,12 @@ fn save_settings(mut settings: Settings) -> Result<Settings, String> {
     // The UI does not edit last-valid paths; preserve them across saves.
     if settings.netease_last_valid_dir.trim().is_empty() { settings.netease_last_valid_dir = existing.netease_last_valid_dir; }
     if settings.qq_last_valid_dir.trim().is_empty() { settings.qq_last_valid_dir = existing.qq_last_valid_dir; }
+    if settings.mv_dir.trim().is_empty() { settings.mv_dir = default_mv_dir(); }
+    if settings.mv_last_valid_dir.trim().is_empty() { settings.mv_last_valid_dir = existing.mv_last_valid_dir; }
     persist_settings(&settings)?;
     let _ = std::fs::create_dir_all(settings.netease_dir.trim());
     let _ = std::fs::create_dir_all(settings.qq_dir.trim());
+    let _ = std::fs::create_dir_all(settings.mv_dir.trim());
     Ok(settings)
 }
 
@@ -5942,7 +6145,7 @@ fn main() {
             session_status, start_login, poll_login, logout,
             get_liked, get_playlists, get_ne_library, ne_set_like, get_playlist_tracks, get_daily, search_songs, resolve_song, resolve_link,
             search_albums, search_artists, album_detail, artist_detail,
-            download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, open_mv, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
+            download_song, cancel_download, pause_download, get_settings, get_default_dirs, open_download_folder, open_mv, get_mv_detail, download_mv, save_settings, play_url, get_lyrics, get_rich_lyrics, fetch_cover,
             begin_download_hold, end_download_hold, force_close_app, toggle_fullscreen, smtc_update, set_taskbar_progress, flash_taskbar, app_version, system_accent_color, system_language, pick_folder,
             delete_download_file, github_profile, pick_audio_files, scan_audio_folder, probe_audio_file, convert_audio_file, repair_audio_file, fill_audio_id,
             qq_import, qq_status, qq_logout, qq_search, qq_daily, qq_liked, qq_set_like, qq_playlists, qq_playlist_tracks, qq_resolve, qq_download,

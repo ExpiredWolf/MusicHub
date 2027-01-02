@@ -907,6 +907,60 @@ fn format_khz(sr_hz: u32) -> String {
     format!("{s}kHz")
 }
 
+/// Last presented timestamp (milliseconds) when stream-copying one track to
+/// the null muxer.  This avoids decoding video and does not depend on ffprobe.
+fn stream_end_ms(ffmpeg: &Path, path: &Path, selector: &str) -> Result<i64, String> {
+    let args = [
+        "-hide_banner", "-nostdin", "-v", "error", "-i", &path.to_string_lossy(),
+        "-map", selector, "-c", "copy", "-f", "null", "-", "-progress", "pipe:1", "-nostats",
+    ].map(OsString::from);
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().map_err(|e| format!("无法校验 MV 时间轴: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("MV 轨道校验失败: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let us = text.lines().filter_map(|l| l.trim().strip_prefix("out_time_us=")?.parse::<i64>().ok()).last()
+        .ok_or_else(|| "MV 轨道缺少有效时间戳".to_string())?;
+    Ok((us / 1000).max(0))
+}
+
+fn mv_tracks(ffmpeg: &Path, path: &Path) -> Result<(i64, i64), String> {
+    Ok((stream_end_ms(ffmpeg, path, "0:v:0")?, stream_end_ms(ffmpeg, path, "0:a:0")?))
+}
+
+/// Pull the official MV container into a fast-start MP4 without re-encoding or
+/// shifting either track's timeline.  Both tracks are checked before the source
+/// part is discarded; any remux drift is rejected rather than saved silently.
+pub fn remux_mv(ffmpeg: &Path, src: &Path, dst: &Path) -> Result<serde_json::Value, String> {
+    let args = [
+        "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", &src.to_string_lossy(),
+        "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-map_metadata", "0",
+        "-movflags", "+faststart", "-f", "mp4", &dst.to_string_lossy(),
+    ].map(OsString::from);
+    let out = run_ffmpeg(ffmpeg, &args)?;
+    if !out.status.success() {
+        return Err(format!("MV 封装失败: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("未知错误")));
+    }
+    let (sv, sa) = mv_tracks(ffmpeg, src)?;
+    let (dv, da) = mv_tracks(ffmpeg, dst)?;
+    if sv <= 0 || sa <= 0 || dv <= 0 || da <= 0 { return Err("MV 缺少可用的画面或声音轨道".into()); }
+    let drift = (dv - da).abs() - (sv - sa).abs();
+    if (dv - sv).abs() > 100 || (da - sa).abs() > 100 || drift > 80 {
+        return Err("MV 音视频时间轴校验未通过，已取消保存".into());
+    }
+    Ok(serde_json::json!({
+        "video_ms": dv, "audio_ms": da, "duration_ms": dv.max(da),
+        "source_delta_ms": sv - sa, "output_delta_ms": dv - da,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1089,6 +1143,36 @@ mod tests {
         let r = run_ffmpeg(ffmpeg, &a).unwrap();
         assert!(r.status.success(), "ffmpeg tone gen failed: {}", String::from_utf8_lossy(&r.stderr));
         out
+    }
+
+    #[test]
+    fn remuxes_mv_without_shifting_tracks() {
+        let Ok(ffmpeg) = ffmpeg_path() else {
+            eprintln!("ffmpeg not available, skipping MV remux test");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("musichub-mv-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.mp4");
+        let mut a: Vec<OsString> = [
+            "-y", "-hide_banner", "-nostdin", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=duration=1.2:size=160x120:rate=25",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
+            "-c:v", "mpeg4", "-c:a", "aac", "-shortest",
+        ].iter().map(OsString::from).collect();
+        a.push(src.as_os_str().to_os_string());
+        let r = run_ffmpeg(&ffmpeg, &a).unwrap();
+        assert!(r.status.success(), "ffmpeg mv gen failed: {}", String::from_utf8_lossy(&r.stderr));
+        let dst = dir.join("out.mp4");
+        let info = remux_mv(&ffmpeg, &src, &dst).unwrap();
+        assert!(info["video_ms"].as_i64().unwrap() >= 1000, "{info}");
+        assert!(info["audio_ms"].as_i64().unwrap() >= 1000, "{info}");
+        assert_eq!(info["source_delta_ms"], info["output_delta_ms"]);
+        let bad = dir.join("bad.mp4");
+        std::fs::write(&bad, b"not a video").unwrap();
+        assert!(remux_mv(&ffmpeg, &bad, &dir.join("bad-out.mp4")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

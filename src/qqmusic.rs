@@ -1113,3 +1113,82 @@ pub async fn phone_login(client: &Client, phone: &str, country: &str, code: &str
     let cred = login_cred(&d)?;
     Ok(cred.raw_json)
 }
+
+// ==================== MV ====================
+
+fn mv_asset_url(raw: &str) -> Option<String> {
+    let u = url::Url::parse(raw.trim()).ok()?;
+    let host = u.host_str()?.to_ascii_lowercase();
+    let allowed = host == "qq.com" || host.ends_with(".qq.com");
+    (u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && allowed).then(|| u.to_string())
+}
+
+// Verified with QQ Music MP4 streams: 10=640x360, 30=1280x720, 40=1920x1080.
+fn mv_quality_label(filetype: i64) -> String {
+    match filetype { 10 => "360P".into(), 20 => "480P".into(), 30 => "720P".into(), 40 => "1080P".into(), _ => format!("画质 {filetype}") }
+}
+
+/// Official MV metadata and signed MP4 variants.  `music.stream.MvUrlProxy`
+/// returns an empty list when the signed-in account is not entitled to the
+/// video; only playable URLs actually returned by the platform are exposed.
+pub async fn mv_detail(client: &Client, cred: &QqCred, vid: &str) -> Result<Value, String> {
+    if vid.is_empty() || vid == "0" || vid.len() > 64 || !vid.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("无效的 MV 编号".into());
+    }
+    let info = call(client, cred, "video.VideoDataServer", "get_video_info_batch", json!({
+        "vidlist": [vid], "required": ["vid","type","sid","cover_pic","duration","singers","video_pay","hint","code","msg","name","desc","playcnt","pubdate"]
+    })).await?;
+    // Numeric uin returns `req_0.data[vid]`; string uin returns `req_0.data.data[vid]`.
+    let mv = if info.get(vid).is_some() { &info[vid] } else { &info["data"][vid] };
+    if mv.is_null() || mv["vid"].as_str().is_none() { return Err("MV 不存在或已下架".into()); }
+    if mv["code"].as_i64().unwrap_or(0) != 0 {
+        return Err(format!("获取 MV 信息失败: {}", mv["msg"].as_str().unwrap_or("未知错误")));
+    }
+    let links = call(client, cred, "music.stream.MvUrlProxy", "GetMvUrls", json!({
+        "vids": [vid], "request_type": 10003, "addrtype": 3, "format": 264, "maxFiletype": 80
+    })).await.map_err(|e| format!("获取 MV 播放地址失败: {e}"))?;
+    let entry = if links.get(vid).is_some() { &links[vid] } else { &links["data"][vid] };
+    let mut variants: Vec<Value> = Vec::new();
+    if let Some(list) = entry["mp4"].as_array() {
+        for item in list {
+            let ft = item["filetype"].as_i64().unwrap_or(0);
+            if ft <= 0 { continue; }
+            let url = item["freeflow_url"].as_array().into_iter().flatten()
+                .chain(item["url"].as_array().into_iter().flatten())
+                .filter_map(|u| u.as_str()).find_map(mv_asset_url);
+            let Some(url) = url else { continue };
+            variants.push(json!({"quality": ft.to_string(), "rank": ft, "label": mv_quality_label(ft), "url": url, "size": item["fileSize"].as_u64().unwrap_or(0)}));
+        }
+    }
+    variants.sort_by_key(|v| std::cmp::Reverse(v["rank"].as_i64().unwrap_or(0)));
+    for v in variants.iter_mut() { v.as_object_mut().unwrap().remove("rank"); }
+    let artist = mv["singers"].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join("/")).unwrap_or_default();
+    let cover = mv["cover_pic"].as_str().or_else(|| entry["cover_pic"].as_str()).map(|s| s.replacen("http://", "https://", 1));
+    let secs = mv["duration"].as_i64().filter(|d| *d > 0).or_else(|| entry["duration"].as_i64()).unwrap_or(0);
+    Ok(json!({
+        "source": "qq", "id": vid,
+        "name": mv["name"].as_str().unwrap_or("MV"),
+        "artist": artist,
+        "cover": cover,
+        "duration_ms": secs * 1000,
+        "variants": variants,
+    }))
+}
+
+#[test]
+fn qq_mv_labels_follow_actual_resolutions() {
+    assert_eq!(mv_quality_label(10), "360P");
+    assert_eq!(mv_quality_label(20), "480P");
+    assert_eq!(mv_quality_label(30), "720P");
+    assert_eq!(mv_quality_label(40), "1080P");
+    assert!(!mv_quality_label(55).is_empty());
+}
+
+#[test]
+fn qq_mv_assets_require_platform_https() {
+    assert!(mv_asset_url("https://mv6.music.tc.qq.com/a.mp4?vkey=x").is_some());
+    assert!(mv_asset_url("http://mv6.music.tc.qq.com/a.mp4").is_none());
+    assert!(mv_asset_url("https://mv.tc.qq.com.evil.test/a.mp4").is_none());
+    assert!(mv_asset_url("javascript:alert(1)").is_none());
+    assert!(mv_asset_url("https://user@mv.tc.qq.com/a.mp4").is_none());
+}

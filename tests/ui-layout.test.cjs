@@ -15,10 +15,15 @@ assert.match(motion, /\.play-queue-item\s*\{[^}]*content-visibility:\s*auto/);
 for (const id of ['hero', 'homeQuery', 'homeSearch', 'homeQueue', 'dailyList', 'homePlatformTabs', 'searchInput', 'libraryPlatformBar', 'taskTabs',
   'convertSettingsBtn', 'cvRepairCover', 'setWriteCover', 'setDevicePreset',
   'playerBar', 'playView', 'coverFlow', 'aboutVersion', 'setLiquidGlass', 'setUiAnimations', 'playQualitySelect',
-  'playMvBadge', 'playerMvBadge', 'setShowLyricTranslation']) {
+  'playMvBadge', 'playerMvBadge', 'setShowLyricTranslation',
+  'mvView', 'mvVideo', 'mvQuality', 'mvDownloadBtn', 'mvProgress', 'mvMessage', 'setMvDir']) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.equal((html.match(new RegExp(`\\bid="${escaped}"`, 'g')) || []).length, 1, `${id} must exist once`);
 }
+const mv = fs.readFileSync(path.join(root, 'mv.css'), 'utf8');
+assert.match(html, /href="mv\.css"/);
+assert.match(mv, /\.mv-view\s*\{[^}]*z-index:\s*90/);
+assert.match(html, /<video id="mvVideo"[^>]*playsinline/);
 for (const view of ['search', 'library', 'downloads']) {
   assert.match(html, new RegExp(`class="home-shortcut"[^>]*switchView\\('${view}'\\)`));
 }

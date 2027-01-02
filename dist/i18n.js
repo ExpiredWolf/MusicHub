@@ -2,7 +2,16 @@
 // Keys are the Simplified Chinese source strings; English is a redesigned UI copy.
 (function () {
   const EN = {
-    '显示歌词译文':'Show lyric translations', '在官方页面观看 MV':'Watch MV on the official site',
+    '显示歌词译文':'Show lyric translations', '在官方页面观看 MV':'Watch MV on the official site', '观看 MV':'Watch MV',
+    '正在获取 MV…':'Loading MV…', '正在缓冲 MV…':'Buffering MV…', 'MV 加载失败':'Could not load the MV',
+    '该 MV 当前账号无法播放（可能需要会员或已下架）':'This MV is not available for this account (membership or region restrictions may apply).',
+    'MV 播放失败，可能需要会员或播放权限':'MV playback failed. Membership or playback permission may be required.',
+    '在官方页面打开':'Open official page', '下载 MV':'Download MV', '正在下载 MV…':'Downloading MV…',
+    '画质':'Quality', 'MV 画质':'MV quality', '准备下载 MV…':'Preparing MV download…', 'MV 已保存':'MV saved',
+    'MV 已保存：{path}':'MV saved: {path}', '取消下载':'Cancel download', '正在取消…':'Cancelling…',
+    '打开所在文件夹':'Open folder', '下载中':'Downloading', '网络波动，正在自动重试…':'Network unstable, retrying…',
+    '正在续传…':'Resuming…', '已暂停':'Paused', '正在封装并校验时间轴…':'Muxing and verifying timing…',
+    'MV 保存位置':'MV save location', '点击选择 MV 保存目录':'Choose the MV save folder', '选择 MV 保存目录':'Choose MV save folder',
     '仅影响播放页，下载歌词使用单独的翻译设置。':'Playback only. Downloaded lyrics use separate translation settings.',
     '界面动画': 'Interface animations',
     '动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。': 'Animations change immediately. After restart, enabling them requests the discrete GPU. Otherwise, Windows chooses.',
@@ -645,7 +654,16 @@
 
 
   const ZH_HANT = {
-    '显示歌词译文':'顯示歌詞譯文', '在官方页面观看 MV':'在官方頁面觀看 MV',
+    '显示歌词译文':'顯示歌詞譯文', '在官方页面观看 MV':'在官方頁面觀看 MV', '观看 MV':'觀看 MV',
+    '正在获取 MV…':'正在取得 MV…', '正在缓冲 MV…':'正在緩衝 MV…', 'MV 加载失败':'MV 載入失敗',
+    '该 MV 当前账号无法播放（可能需要会员或已下架）':'目前帳號無法播放此 MV（可能需要會員或已下架）',
+    'MV 播放失败，可能需要会员或播放权限':'MV 播放失敗，可能需要會員或播放權限',
+    '在官方页面打开':'在官方頁面開啟', '下载 MV':'下載 MV', '正在下载 MV…':'正在下載 MV…',
+    '画质':'畫質', 'MV 画质':'MV 畫質', '准备下载 MV…':'準備下載 MV…', 'MV 已保存':'MV 已儲存',
+    'MV 已保存：{path}':'MV 已儲存：{path}', '取消下载':'取消下載', '正在取消…':'正在取消…',
+    '打开所在文件夹':'開啟所在資料夾', '下载中':'下載中', '网络波动，正在自动重试…':'網路不穩，正在自動重試…',
+    '正在续传…':'正在續傳…', '已暂停':'已暫停', '正在封装并校验时间轴…':'正在封裝並校驗時間軸…',
+    'MV 保存位置':'MV 儲存位置', '点击选择 MV 保存目录':'點擊選擇 MV 儲存目錄', '选择 MV 保存目录':'選擇 MV 儲存目錄',
     '仅影响播放页，下载歌词使用单独的翻译设置。':'僅影響播放頁，下載歌詞使用獨立的翻譯設定。',
     '界面动画': '介面動畫',
     '动画开关立即生效。重启后，开启时优先使用独立显卡，关闭时由系统选择。': '動畫開關立即生效。重新啟動後，開啟時優先使用獨立顯示卡，關閉時由系統選擇。',

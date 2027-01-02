@@ -139,8 +139,9 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
   2. 首次启动时程序会在当前用户开始菜单创建带 AppUserModelID 的 MusicHub 快捷方式，
      以便 Windows 媒体控制卡片正确显示 MusicHub 名称和图标。
   3. 账号会话与设置保存在 %APPDATA%\MusicHub 下，凭证使用 Windows DPAPI 加密。
-  4. 默认下载目录：系统「音乐」文件夹下的 Music_Hub\Netease_Download 与 Music_Hub\QQ_Music_Download
-     （安装时自动创建；设置页点击下载目录文本框可直接选择文件夹，设置修改后自动保存；
+  4. 默认下载目录：系统「音乐」文件夹下的 Music_Hub\Netease_Download、Music_Hub\QQ_Music_Download
+     与 Music_Hub\MV_Download（MV 保存位置可在设置中单独修改）
+     （网易云与 QQ 音乐目录安装时自动创建，MV 目录在保存设置或首次下载时创建；设置页点击下载目录文本框可直接选择文件夹，设置修改后自动保存；
        也可在设置页或已下载任务中点击「打开」/「打开文件夹」直接查看）。
   5. 设置页按「下载（音频 / 元数据 / 歌词 / 保存位置 / 下载记录 / 命名与编号 / 快捷设置）」与
      「播放与个性化（主题色 / 界面与显示）」以及「转换与修复」分层排列；主题色支持跟随系统 / 深色 / 浅色，
@@ -198,6 +199,7 @@ MusicHub $versionDisplay 独立运行版（Windows 8.1 x64 / Windows 10 x64 / Wi
      v1.1.11 统一界面动画，优化播放列表切歌。可在「设置 → 界面与显示」关闭动画，重启后恢复系统显卡偏好。
      v1.1.12 优化长歌单加载和播放队列滚动，保留原始曲序和批量操作。
      v1.1.13 改进歌词译文对齐，新增播放页译文开关和官方 MV 入口。修正设置导航，重复启动直接激活原窗口，加强任务期间的电源保护。
+     v1.1.14 MV 改为应用内播放与下载，支持画质切换和独立的 MV 保存位置。后台获取官方媒体流，经 FFmpeg 无损封装并校验音视频时间轴。
   8. 本目录中的 ffmpeg.exe 来自 FFmpeg 官方推荐的 Windows 构建（https://www.gyan.dev/ffmpeg/builds/ ，
      GPLv3 许可，源码见 https://ffmpeg.org/download.html ），仅用于音频格式转换与校验。
 

@@ -1037,3 +1037,71 @@ async fn lyric_data(client: &Client, song_id: i64, cookie: &str) -> Result<Value
 pub fn b64(data: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(data)
 }
+
+// ==================== MV ====================
+
+fn mv_asset_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let upgraded = raw.strip_prefix("http://").map(|r| format!("https://{r}")).unwrap_or_else(|| raw.to_string());
+    let u = url::Url::parse(&upgraded).ok()?;
+    let host = u.host_str()?.to_ascii_lowercase();
+    let allowed = ["126.net", "163.com"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")));
+    (u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && allowed && u.path().ends_with(".mp4")).then_some(upgraded)
+}
+
+fn mv_cover_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() { return None; }
+    let upgraded = raw.strip_prefix("http://").map(|r| format!("https://{r}")).unwrap_or_else(|| raw.to_string());
+    let u = url::Url::parse(&upgraded).ok()?;
+    u.scheme().eq("https").then_some(upgraded)
+}
+
+fn mv_quality_label(code: &str) -> String {
+    match code {
+        "1080" => "1080P".into(), "720" => "720P".into(), "480" => "480P".into(), "360" => "360P".into(), "240" => "240P".into(),
+        other => format!("{other}P"),
+    }
+}
+
+/// MV metadata and CDN variants.  The quality map is only present for a valid
+/// signed-in session; URLs are short-lived and re-fetched for every playback
+/// or download.  Missing/forbidden URL variants are never fabricated.
+pub async fn mv_detail(client: &Client, mv_id: i64, cookie: &str) -> Result<Value, String> {
+    if mv_id <= 0 { return Err("无效的 MV 编号".into()); }
+    let resp = eapi_post(client, "https://interface3.music.163.com/eapi/mv/detail", &json!({"id": mv_id}), cookie).await?;
+    let data: Value = resp.json().await.map_err(|e| format!("解析 MV 信息失败: {e}"))?;
+    let code = data["code"].as_i64().unwrap_or(0);
+    if code == -462 { return Err("网易云要求先完成登录或安全验证，请登录后重试".into()); }
+    if code != 200 { return Err(format!("获取 MV 信息失败: {}", data["message"].as_str().unwrap_or("未知错误"))); }
+    let x = &data["data"];
+    if x.is_null() || x["id"].is_null() { return Err("MV 不存在或已下架".into()); }
+    let mut variants: Vec<Value> = Vec::new();
+    if let Some(map) = x["brs"].as_object() {
+        for (code, url) in map {
+            let code_num = code.parse::<u32>().unwrap_or(0);
+            let Some(url) = url.as_str().and_then(mv_asset_url) else { continue };
+            variants.push(json!({"quality": code, "rank": code_num, "label": mv_quality_label(code), "url": url, "size": 0}));
+        }
+    }
+    variants.sort_by_key(|v| std::cmp::Reverse(v["rank"].as_u64().unwrap_or(0)));
+    for v in variants.iter_mut() { v.as_object_mut().unwrap().remove("rank"); }
+    Ok(json!({
+        "source": "ne", "id": mv_id.to_string(),
+        "name": x["name"].as_str().unwrap_or("MV"),
+        "artist": x["artistName"].as_str().unwrap_or(""),
+        "cover": mv_cover_url(x["cover"].as_str().unwrap_or("")),
+        "duration_ms": x["duration"].as_i64().unwrap_or(0),
+        "variants": variants,
+    }))
+}
+
+#[test]
+fn mv_assets_require_platform_https_mp4() {
+    assert_eq!(mv_asset_url("http://vodkgeyttp8.vod.126.net/a.mp4?x=1").unwrap(), "https://vodkgeyttp8.vod.126.net/a.mp4?x=1");
+    assert!(mv_asset_url("https://vodkgeyttp8.vod.126.net/a.mp4").is_some());
+    assert!(mv_asset_url("https://example.com/a.mp4").is_none());
+    assert!(mv_asset_url("https://vod.126.net.evil.test/a.mp4").is_none());
+    assert!(mv_asset_url("https://vod.126.net/a.m3u8").is_none());
+    assert!(mv_asset_url("ftp://vod.126.net/a.mp4").is_none());
+}

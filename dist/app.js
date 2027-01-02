@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.13');
+  const display = formatAppVersion(v || '1.1.14');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -957,7 +957,7 @@ function songRow(s, idx, listId) {
     ${pic}
     <div class="song-main">
       <div class="track-name" title="${esc(s.name)}">${esc(s.name)}</div>
-      <div class="track-sub">${s.max_quality ? `<span class="track-quality">${esc(trQuality(s.max_quality))}</span>` : ''}${s.vip ? '<span class="vip-badge">VIP</span>' : ''}${s.mv_id ? `<button type="button" class="vip-badge mv-badge" data-track="mv" title="${tr('在官方页面观看 MV')}">MV</button>` : ''}<span class="track-artists">${artistLinks(s)}</span></div>
+      <div class="track-sub">${s.max_quality ? `<span class="track-quality">${esc(trQuality(s.max_quality))}</span>` : ''}${s.vip ? '<span class="vip-badge">VIP</span>' : ''}${s.mv_id ? `<button type="button" class="vip-badge mv-badge" data-track="mv" title="${tr('观看 MV')}">MV</button>` : ''}<span class="track-artists">${artistLinks(s)}</span></div>
     </div>
     <button class="track-download" data-track="download" title="${tr('下载')}"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg></button>
     ${s.album ? `<button class="meta-link track-album" data-track="album" title="${esc(s.album)}">${esc(s.album)}</button>` : '<span class="track-album">—</span>'}
@@ -965,13 +965,146 @@ function songRow(s, idx, listId) {
     <span class="track-time">${s.duration ? fmtDuration(s.duration) : '—'}</span>
   </div>`;
 }
-async function openMv(song) {
+// ==================== In-app MV player & downloader ====================
+const mvViewer = { open:false, song:null, detail:null, token:0, wasPlaying:false, downloading:false, taskKey:'', folder:'', lastQuality:'' };
+function setMvMessage(text, { spinner = false, official = false } = {}) {
+  const box = $('mvMessage'); if (!box) return;
+  box.classList.toggle('hidden', !text);
+  $('mvMessageText').textContent = text || '';
+  $('mvSpinner').classList.toggle('hidden', !spinner);
+  $('mvOfficialBtn').classList.toggle('hidden', !official);
+}
+function stopMvVideo() {
+  const video = $('mvVideo'); if (!video) return;
+  video.onloadeddata = null; video.oncanplay = null; video.onerror = null;
+  try { video.pause(); } catch (_) {}
+  video.removeAttribute('src');
+  try { video.load(); } catch (_) {}
+}
+async function openMvOfficial(song = mvViewer.song) {
   if (!song?.mv_id) return;
   const audio = audioEl(), wasPlaying = !audio.paused, previous = state.player.current;
   try {
-    await invoke('open_mv',{source:songSource(song),id:String(song.mv_id)});
+    await invoke('open_mv', { source: songSource(song), id: String(song.mv_id) });
     if (wasPlaying && previous === state.player.current && audio === audioEl()) audio.pause();
-  } catch (err) { toast(String(err),'err'); }
+  } catch (err) { toast(String(err), 'err'); }
+}
+function openMv(song) {
+  if (!song?.mv_id || !$('mvView')) return;
+  const audio = audioEl();
+  mvViewer.wasPlaying = !audio.paused && !!audio.src;
+  if (!audio.paused) audio.pause();
+  mvViewer.open = true; mvViewer.song = song; mvViewer.detail = null; mvViewer.folder = '';
+  const token = ++mvViewer.token;
+  $('mvView').classList.remove('hidden');
+  document.documentElement.classList.add('mv-open');
+  $('mvTitle').textContent = song.name || 'MV';
+  $('mvSub').textContent = song.artist || '';
+  $('mvQuality').innerHTML = '';
+  $('mvQuality').disabled = true;
+  $('mvDownloadBtn').disabled = true;
+  $('mvDownloadLabel').textContent = tr('下载 MV');
+  $('mvProgress').classList.add('hidden');
+  $('mvOpenFolderBtn').classList.add('hidden');
+  stopMvVideo();
+  setMvMessage(tr('正在获取 MV…'), { spinner: true });
+  (async () => {
+    try {
+      const detail = await invoke('get_mv_detail', { source: songSource(song), id: String(song.mv_id) });
+      if (!mvViewer.open || token !== mvViewer.token) return;
+      mvViewer.detail = detail;
+      const variants = Array.isArray(detail.variants) ? detail.variants : [];
+      if (!variants.length) {
+        setMvMessage(tr('该 MV 当前账号无法播放（可能需要会员或已下架）'), { official: true });
+        return;
+      }
+      $('mvTitle').textContent = detail.name || song.name || 'MV';
+      const dur = Number(detail.duration_ms) > 0 ? fmtDuration(Math.round(Number(detail.duration_ms) / 1000)) : '';
+      $('mvSub').textContent = [detail.artist || song.artist || '', dur].filter(Boolean).join(' · ');
+      $('mvQuality').innerHTML = variants.map(v => `<option value="${esc(String(v.quality))}">${esc(String(v.label || v.quality))}</option>`).join('');
+      $('mvQuality').disabled = variants.length < 2 || mvViewer.downloading;
+      $('mvDownloadBtn').disabled = mvViewer.downloading;
+      const pick = variants.find(v => String(v.quality) === mvViewer.lastQuality) || variants[0];
+      $('mvQuality').value = String(pick.quality);
+      playMvVariant(pick, token);
+    } catch (err) {
+      if (!mvViewer.open || token !== mvViewer.token) return;
+      setMvMessage(String(err || tr('MV 加载失败')), { official: true });
+    }
+  })();
+}
+function playMvVariant(variant, token = mvViewer.token, resumeAt = 0, autoPlay = true) {
+  const old = $('mvVideo'); if (!old || !variant?.url) return;
+  mvViewer.lastQuality = String(variant.quality);
+  setMvMessage(tr('正在缓冲 MV…'), { spinner: true });
+  // WebView2 can leave a reused media element stuck seeking after a source swap.
+  // Replace the element so every quality starts on a clean pipeline.
+  const video = old.cloneNode(false);
+  old.replaceWith(video);
+  let started = false;
+  video.onloadeddata = () => { if (token === mvViewer.token && mvViewer.open) setMvMessage(''); };
+  video.oncanplay = () => {
+    if (started || token !== mvViewer.token || !mvViewer.open) return;
+    started = true;
+    if (resumeAt > 0 && isFinite(video.duration)) {
+      try { video.currentTime = Math.min(resumeAt, Math.max(0, video.duration - 0.2)); } catch (_) {}
+    }
+    if (autoPlay) video.play().catch(() => {});
+  };
+  video.onerror = () => {
+    if (token === mvViewer.token && mvViewer.open) setMvMessage(tr('MV 播放失败，可能需要会员或播放权限'), { official: true });
+  };
+  video.src = variant.url;
+  video.load();
+}
+function closeMvViewer() {
+  if (!mvViewer.open) return;
+  mvViewer.open = false; mvViewer.token++; stopMvVideo();
+  $('mvView').classList.add('hidden');
+  document.documentElement.classList.remove('mv-open');
+  const audio = audioEl();
+  if (mvViewer.wasPlaying && audio.src && state.player.current === mvViewer.song && audio.paused) audio.play().catch(() => {});
+  mvViewer.wasPlaying = false;
+}
+async function downloadCurrentMv() {
+  if (!mvViewer.open || !mvViewer.detail || mvViewer.downloading) return;
+  const song = mvViewer.song;
+  const quality = $('mvQuality').value || undefined;
+  mvViewer.downloading = true; mvViewer.taskKey = `mv:${songSource(song)}:${song.mv_id}`;
+  $('mvDownloadBtn').disabled = true; $('mvQuality').disabled = true;
+  $('mvDownloadLabel').textContent = tr('正在下载 MV…');
+  $('mvOpenFolderBtn').classList.add('hidden');
+  $('mvProgress').classList.remove('hidden');
+  $('mvProgressFill').style.width = '0%';
+  $('mvProgressText').textContent = tr('准备下载 MV…');
+  try {
+    const res = await invoke('download_mv', { source: songSource(song), id: String(song.mv_id), quality });
+    mvViewer.taskKey = ''; // ignore any late progress event once the file is published
+    mvViewer.folder = res.dir || '';
+    $('mvProgressFill').style.width = '100%';
+    $('mvProgressText').textContent = `${tr('MV 已保存')} · ${res.label || ''}${res.warning ? ' · ' + res.warning : ''}`;
+    $('mvOpenFolderBtn').classList.remove('hidden');
+    toast(tr('MV 已保存：{path}', { path: res.path }), 'ok');
+  } catch (err) {
+    $('mvProgress').classList.add('hidden');
+    toast(String(err), 'err');
+  } finally {
+    mvViewer.downloading = false; mvViewer.taskKey = '';
+    $('mvDownloadLabel').textContent = tr('下载 MV');
+    if (mvViewer.open) {
+      $('mvDownloadBtn').disabled = !mvViewer.detail;
+      $('mvQuality').disabled = !mvViewer.detail || (mvViewer.detail.variants || []).length < 2;
+    }
+  }
+}
+async function cancelCurrentMvDownload() {
+  if (!mvViewer.taskKey) return;
+  $('mvProgressText').textContent = tr('正在取消…');
+  try { await invoke('cancel_download', { taskKey: mvViewer.taskKey }); } catch (_) {}
+}
+async function openMvFolder() {
+  if (!mvViewer.folder) return;
+  try { await invoke('open_download_folder', { path: mvViewer.folder }); } catch (err) { toast(String(err), 'err'); }
 }
 function onTrackAction(e) {
   const button = e.target.closest('[data-track]');
@@ -3879,24 +4012,26 @@ function resetNaming(platform) {
   updateNamingPreview(platform);
   autoSaveSettings(false);
 }
+function downloadDirTarget(platform) {
+  const key = platform === 'qq' ? 'qq' : platform === 'mv' ? 'mv' : 'ne';
+  return { key, input: $(key === 'qq' ? 'setQqDir' : key === 'mv' ? 'setMvDir' : 'setNeDir') };
+}
 function setDefaultDir(platform) {
   const dirs = state.defaultDirs || {};
-  const input = $(platform === 'qq' ? 'setQqDir' : 'setNeDir');
-  if (input) input.value = platform === 'qq' ? (dirs.qq || '') : (dirs.ne || '');
+  const { key, input } = downloadDirTarget(platform);
+  if (input) input.value = dirs[key] || '';
   autoSaveSettings(true);
 }
 let pickingDir = false;
 async function pickDownloadDir(platform) {
   if (pickingDir) return;
   pickingDir = true;
-  const input = $(platform === 'qq' ? 'setQqDir' : 'setNeDir');
+  const { key, input } = downloadDirTarget(platform);
   const dirs = state.defaultDirs || {};
-  const current = ((input && input.value.trim()) || (platform === 'qq' ? dirs.qq : dirs.ne) || '').trim();
+  const current = ((input && input.value.trim()) || dirs[key] || '').trim();
+  const title = key === 'qq' ? tr('选择 QQ 音乐下载目录') : key === 'mv' ? tr('选择 MV 保存目录') : tr('选择网易云音乐下载目录');
   try {
-    const picked = await invoke('pick_folder', {
-      defaultPath: current || null,
-      title: platform === 'qq' ? tr('选择 QQ 音乐下载目录') : tr('选择网易云音乐下载目录'),
-    });
+    const picked = await invoke('pick_folder', { defaultPath: current || null, title });
     if (picked && input) {
       input.value = picked;
       await autoSaveSettings(true);
@@ -3912,8 +4047,8 @@ async function openFolderPath(path) {
 }
 function openDownloadDir(platform) {
   const dirs = state.defaultDirs || {};
-  const input = $(platform === 'qq' ? 'setQqDir' : 'setNeDir');
-  const path = ((input && input.value.trim()) || (platform === 'qq' ? dirs.qq : dirs.ne) || '').trim();
+  const { key, input } = downloadDirTarget(platform);
+  const path = ((input && input.value.trim()) || dirs[key] || '').trim();
   return openFolderPath(path);
 }
 
@@ -4050,6 +4185,7 @@ function renderSettings() {
   set('setNeDir', s.netease_dir || (state.defaultDirs && state.defaultDirs.ne) || '');
   set('setNeNaming', s.netease_naming || NAMING_DEFAULT);
   set('setQqDir', s.qq_dir || (state.defaultDirs && state.defaultDirs.qq) || '');
+  set('setMvDir', s.mv_dir || (state.defaultDirs && state.defaultDirs.mv) || '');
   set('setQqNaming', s.qq_naming || NAMING_DEFAULT);
   set('setLanguage', normalizeLangPref(s.language));
   set('setCoverflowLyrics', s.coverflow_lyrics || 'auto');
@@ -4073,10 +4209,11 @@ function renderSettings() {
   set('setRepairMatchMode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact');
   if (typeof syncConvertQuickSettings === 'function') syncConvertQuickSettings();
   const dirs = state.defaultDirs || {};
-  const neDir = $('setNeDir'), qqDir = $('setQqDir');
+  const neDir = $('setNeDir'), qqDir = $('setQqDir'), mvDir = $('setMvDir');
   const musicDefault = tr('默认：系统 Music 文件夹');
   if (neDir) neDir.placeholder = dirs.ne ? tr('默认：{dir}', { dir: dirs.ne }) : musicDefault;
   if (qqDir) qqDir.placeholder = dirs.qq ? tr('默认：{dir}', { dir: dirs.qq }) : musicDefault;
+  if (mvDir) mvDir.placeholder = dirs.mv ? tr('默认：{dir}', { dir: dirs.mv }) : musicDefault;
   syncSettingsDependencies();
   updateNamingPreview('ne');
   updateNamingPreview('qq');
@@ -4183,6 +4320,7 @@ function collectSettingsFromDom() {
     repair_quality: (() => { const v = val('setRepairQuality', cur.repair_quality || 'default'); return ['default','standard','exhigh','lossless','hires','jyeffect','sky','jymaster','dolby'].includes(v) ? v : 'default'; })(),
     netease_dir: ($('setNeDir') ? $('setNeDir').value.trim() : (cur.netease_dir || '')),
     qq_dir: ($('setQqDir') ? $('setQqDir').value.trim() : (cur.qq_dir || '')),
+    mv_dir: ($('setMvDir') ? $('setMvDir').value.trim() : (cur.mv_dir || '')),
     netease_naming: ($('setNeNaming') ? $('setNeNaming').value.trim() : '') || cur.netease_naming || NAMING_DEFAULT,
     qq_naming: ($('setQqNaming') ? $('setQqNaming').value.trim() : '') || cur.qq_naming || NAMING_DEFAULT,
     language: normalizeLangPref($('setLanguage') ? $('setLanguage').value : (cur.language || 'auto')),
@@ -7045,10 +7183,23 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('visibilitychange', () => { if (document.hidden) savePlaybackSession(true); });
   $('playerQuality').addEventListener('change', (e) => { onPlayQualityChange(e.target.value); });
   $('playQualitySelect').addEventListener('change', (e) => { onPlayQualityChange(e.target.value); });
+  $('mvQuality').addEventListener('change', (e) => {
+    if (!mvViewer.open || !mvViewer.detail || mvViewer.downloading) return;
+    const variant = (mvViewer.detail.variants || []).find(v => String(v.quality) === e.target.value);
+    if (!variant) return;
+    const video = $('mvVideo');
+    const pos = isFinite(video.currentTime) ? video.currentTime : 0;
+    const wasPlaying = !video.paused;
+    playMvVariant(variant, mvViewer.token, pos, wasPlaying || pos === 0);
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F11' || e.code === 'F11') {
       e.preventDefault();
       if (!e.repeat) toggleFullscreen();
+      return;
+    }
+    if (mvViewer.open) {
+      if (e.key === 'Escape') { e.preventDefault(); closeMvViewer(); }
       return;
     }
     if (e.key === 'Escape' && !$('cookieExportModal').classList.contains('hidden')) { closeCookieExport(false); return; }
@@ -7086,7 +7237,28 @@ window.addEventListener('DOMContentLoaded', async () => {
   } catch (_) {}
 
   try {
+    await listen('mv-progress', (ev) => {
+      const p = ev.payload || {};
+      if (!mvViewer.downloading || !mvViewer.taskKey || p.task_key !== mvViewer.taskKey) return;
+      if (p.stage === 'muxing') {
+        $('mvProgressFill').style.width = '100%';
+        $('mvProgressText').textContent = tr('正在封装并校验时间轴…');
+        return;
+      }
+      if (typeof p.percent === 'number') $('mvProgressFill').style.width = `${Math.max(0, Math.min(100, p.percent))}%`;
+      let text = '';
+      if (p.stage === 'downloading') text = `${tr('下载中')} ${Number(p.percent) || 0}%${p.total ? ' · ' + fmtBytes(Number(p.total)) : ''}`;
+      else if (p.stage === 'retry') text = p.message || tr('网络波动，正在自动重试…');
+      else if (p.stage === 'resuming') text = p.message || tr('正在续传…');
+      else if (p.stage === 'paused') text = tr('已暂停');
+      else text = p.message || `${tr('下载中')} ${Number(p.percent) || 0}%`;
+      $('mvProgressText').textContent = text;
+    });
+  } catch (_) {}
+
+  try {
     await listen('media-command', (ev) => {
+      if (mvViewer.open) return;
       const p = ev.payload || {};
       const a = audioEl();
       if (p.action === 'toggle') {
