@@ -2,6 +2,15 @@
 // Keys are the Simplified Chinese source strings; English is a redesigned UI copy.
 (function () {
   const EN = {
+    '动画':'Animations', '液态玻璃':'Liquid glass', '歌曲译文显示':'Song translation display', '高质量封面':'High-quality cover',
+    'MV下载':'MV downloads', '输出目录':'Output folder', '保留歌词文件':'Keep lyric file', '保留内嵌歌词':'Keep embedded lyrics',
+    'QQ音乐':'QQ Music', '全新下载音质 · 网易云':'New download quality · NetEase', '全新下载音质 · QQ音乐':'New download quality · QQ Music',
+    '选择输出目录':'Choose output folder',
+    '「保留歌词文件」会把同名的 .lrc 复制到输出音频旁；「保留内嵌歌词」只保留音频文件内的歌词标签；「覆盖原文件」先写入临时文件并通过校验，再用结果替换原文件，失败时保留原文件。勾选「覆盖原文件」时输出文件夹不生效。':'Keep lyric file copies the same-name .lrc next to the converted audio; Keep embedded lyrics only keeps the lyrics tag inside the audio file; Overwrite original writes a temporary file, verifies it, then replaces the original file, leaving the original untouched on failure. The output folder is ignored while Overwrite original is on.',
+    '仅用于转码；未设置时默认输出到原文件所在目录。补全信息的输出目录请到「补全 → 输出目录」单独设置。':'Used for conversion only; when empty, output goes next to the source file. Set Repair output separately under Repair → Output folder.',
+    '补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。':'Repair reads the song ID from the comment first; without an ID it searches by name (NetEase first, then QQ Music) according to the match mode, re-downloads audio at the quality selected for that platform, then fills metadata, cover and lyrics. At least one platform must be signed in.',
+    '未设置输出目录时默认写回原文件所在目录。补全信息与下载共用「高质量封面」与歌词配置，修改任意一处会自动同步；「写入封面」仅用于下载，「补全封面」仅用于补全信息；元数据是否写入始终跟随「下载 → 元数据 → 元数据写入」。':'When the output folder is empty, repaired files are written next to the source. Repair and Download share the High-quality cover and lyrics settings, so edits sync automatically. Write cover affects downloads only; Repair cover affects repairs only. Metadata writing always follows Download → Metadata → Write metadata.',
+    '选择输出文件夹':'Choose output folder', '保存目录无效':'Save folder is invalid',
     '显示歌词译文':'Show lyric translations', '在官方页面观看 MV':'Watch MV on the official site', '观看 MV':'Watch MV',
     '正在获取 MV…':'Loading MV…', '正在缓冲 MV…':'Buffering MV…', 'MV 加载失败':'Could not load the MV',
     '该 MV 当前账号无法播放（可能需要会员或已下架）':'This MV is not available for this account (membership or region restrictions may apply).',
@@ -655,6 +664,15 @@
 
 
   const ZH_HANT = {
+    '动画':'動畫', '液态玻璃':'液態玻璃', '歌曲译文显示':'歌曲譯文顯示', '高质量封面':'高品質封面',
+    'MV下载':'MV下載', '输出目录':'輸出目錄', '保留歌词文件':'保留歌詞檔案', '保留内嵌歌词':'保留內嵌歌詞',
+    'QQ音乐':'QQ音樂', '全新下载音质 · 网易云':'全新下載音質 · 網易雲', '全新下载音质 · QQ音乐':'全新下載音質 · QQ音樂',
+    '选择输出目录':'選擇輸出目錄',
+    '「保留歌词文件」会把同名的 .lrc 复制到输出音频旁；「保留内嵌歌词」只保留音频文件内的歌词标签；「覆盖原文件」先写入临时文件并通过校验，再用结果替换原文件，失败时保留原文件。勾选「覆盖原文件」时输出文件夹不生效。':'「保留歌詞檔案」會把同名的 .lrc 複製到輸出音訊旁；「保留內嵌歌詞」只保留音訊檔案內的歌詞標籤；「覆蓋原檔案」先寫入暫存檔並通過校驗，再用結果替換原檔案，失敗時保留原檔案。勾選「覆蓋原檔案」時輸出資料夾不生效。',
+    '仅用于转码；未设置时默认输出到原文件所在目录。补全信息的输出目录请到「补全 → 输出目录」单独设置。':'僅用於轉碼；未設定時預設輸出到原檔案所在目錄。補全資訊的輸出目錄請到「補全 → 輸出目錄」單獨設定。',
+    '补全信息优先读取备注中的歌曲 ID；无 ID 时按「匹配模式」搜索歌曲名称（先网易云音乐，再 QQ 音乐），匹配后按对应平台选择的音质重新下载音频，并补齐元数据、封面与歌词后输出。补全功能需至少登录一个平台账号。':'補全資訊優先讀取備註中的歌曲 ID；無 ID 時按「匹配模式」搜尋歌曲名稱（先網易雲音樂，再 QQ 音樂），匹配後按對應平台選擇的品質重新下載音訊，並補齊中繼資料、封面與歌詞後輸出。補全功能需至少登入一個平台帳號。',
+    '未设置输出目录时默认写回原文件所在目录。补全信息与下载共用「高质量封面」与歌词配置，修改任意一处会自动同步；「写入封面」仅用于下载，「补全封面」仅用于补全信息；元数据是否写入始终跟随「下载 → 元数据 → 元数据写入」。':'未設定輸出目錄時預設寫回原檔案所在目錄。補全資訊與下載共用「高品質封面」與歌詞設定，修改任意一處會自動同步；「寫入封面」僅用於下載，「補全封面」僅用於補全資訊；中繼資料是否寫入始終跟隨「下載 → 中繼資料 → 寫入中繼資料」。',
+    '选择输出文件夹':'選擇輸出資料夾',
     '显示歌词译文':'顯示歌詞譯文', '在官方页面观看 MV':'在官方頁面觀看 MV', '观看 MV':'觀看 MV',
     '正在获取 MV…':'正在取得 MV…', '正在缓冲 MV…':'正在緩衝 MV…', 'MV 加载失败':'MV 載入失敗',
     '该 MV 当前账号无法播放（可能需要会员或已下架）':'目前帳號無法播放此 MV（可能需要會員或已下架）',

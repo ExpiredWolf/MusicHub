@@ -1447,7 +1447,9 @@ struct Settings {
     convert_channels: String,
     convert_keep_metadata: bool,
     convert_keep_cover: bool,
-    convert_keep_lyrics: bool,
+    convert_keep_lyrics_file: bool,
+    convert_keep_lyrics_embed: bool,
+    convert_overwrite_original: bool,
     convert_output_dir: String,
     repair_upgrade_audio: bool,
     /// Repair overwrite mode: finalize in the original file's directory, then
@@ -1457,7 +1459,11 @@ struct Settings {
     /// Repair match mode: "exact" (ID or exact song name only) or "fuzzy"
     /// (near song names may be accepted when no exact match exists).
     repair_match_mode: String,
-    repair_quality: String,
+    /// Platform-specific repair download qualities (both default to "default").
+    repair_quality_ne: String,
+    repair_quality_qq: String,
+    /// Dedicated output directory for Repair (ignored while overwriting; blank = source folder).
+    repair_output_dir: String,
 }
 
 fn default_naming() -> String { "{title} - {artist}".into() }
@@ -1503,12 +1509,16 @@ impl Default for Settings {
             convert_channels: "original".into(),
             convert_keep_metadata: true,
             convert_keep_cover: true,
-            convert_keep_lyrics: true,
+            convert_keep_lyrics_file: true,
+            convert_keep_lyrics_embed: true,
+            convert_overwrite_original: false,
             convert_output_dir: String::new(),
             repair_upgrade_audio: false,
             repair_overwrite_original: false,
             repair_match_mode: "exact".into(),
-            repair_quality: "default".into(),
+            repair_quality_ne: "default".into(),
+            repair_quality_qq: "default".into(),
+            repair_output_dir: String::new(),
         }
     }
 }
@@ -1548,7 +1558,8 @@ fn validate_settings(s: &mut Settings) -> bool {
     if !matches!(s.convert_bitrate.as_str(), "source" | "128" | "160" | "192" | "256" | "320") { s.convert_bitrate = "source".into(); changed = true; }
     if !matches!(s.convert_channels.as_str(), "original" | "stereo" | "mono") { s.convert_channels = "original".into(); changed = true; }
     if !matches!(s.repair_match_mode.as_str(), "exact" | "fuzzy") { s.repair_match_mode = "exact".into(); changed = true; }
-    if !NE_QUALITY_VALUES.contains(&s.repair_quality.as_str()) { s.repair_quality = "default".into(); changed = true; }
+    if !NE_QUALITY_VALUES.contains(&s.repair_quality_ne.as_str()) { s.repair_quality_ne = "default".into(); changed = true; }
+    if !QQ_QUALITY_VALUES.contains(&s.repair_quality_qq.as_str()) { s.repair_quality_qq = "default".into(); changed = true; }
     if s.quality_rev < 2 { s.quality_rev = 2; changed = true; }
     if s.language_rev < 2 { s.language_rev = 2; changed = true; }
     changed
@@ -1637,12 +1648,25 @@ fn load_settings() -> Settings {
                 if !o.contains_key("convert_channels") { o.insert("convert_channels".into(), json!("original")); changed = true; }
                 if !o.contains_key("convert_keep_metadata") { o.insert("convert_keep_metadata".into(), json!(true)); changed = true; }
                 if !o.contains_key("convert_keep_cover") { o.insert("convert_keep_cover".into(), json!(true)); changed = true; }
-                if !o.contains_key("convert_keep_lyrics") { o.insert("convert_keep_lyrics".into(), json!(true)); changed = true; }
+                if !o.contains_key("convert_keep_lyrics_file") {
+                    let v = flag(o, "convert_keep_lyrics").unwrap_or(true);
+                    o.insert("convert_keep_lyrics_file".into(), json!(v)); changed = true;
+                }
+                if !o.contains_key("convert_keep_lyrics_embed") {
+                    let v = flag(o, "convert_keep_lyrics").unwrap_or(true);
+                    o.insert("convert_keep_lyrics_embed".into(), json!(v)); changed = true;
+                }
+                if o.remove("convert_keep_lyrics").is_some() { changed = true; }
+                if !o.contains_key("convert_overwrite_original") { o.insert("convert_overwrite_original".into(), json!(false)); changed = true; }
                 if !o.contains_key("convert_output_dir") { o.insert("convert_output_dir".into(), json!("")); changed = true; }
                 if !o.contains_key("repair_upgrade_audio") { o.insert("repair_upgrade_audio".into(), json!(false)); changed = true; }
                 if !o.contains_key("repair_overwrite_original") { o.insert("repair_overwrite_original".into(), json!(false)); changed = true; }
                 if !o.contains_key("repair_match_mode") { o.insert("repair_match_mode".into(), json!("exact")); changed = true; }
-                if !o.contains_key("repair_quality") { o.insert("repair_quality".into(), json!("default")); changed = true; }
+                // v1.1.17: Repair quality is split per platform and both reset to the default (highest) choice.
+                if !o.contains_key("repair_quality_ne") { o.insert("repair_quality_ne".into(), json!("default")); changed = true; }
+                if !o.contains_key("repair_quality_qq") { o.insert("repair_quality_qq".into(), json!("default")); changed = true; }
+                if o.remove("repair_quality").is_some() { changed = true; }
+                if !o.contains_key("repair_output_dir") { o.insert("repair_output_dir".into(), json!("")); changed = true; }
                 // One-time migration: existing saved language choices switch to
                 // automatic Windows display-language adaptation.
                 let lang_rev = o.get("language_rev").and_then(|x| x.as_u64()).unwrap_or(1);
@@ -5162,12 +5186,16 @@ fn convert_audio_file_sync(
     let channels = media::ChannelLimit::from_setting(options["channels"].as_str().unwrap_or("original"));
     let keep_metadata = options["keepMetadata"].as_bool().unwrap_or(true);
     let keep_cover = options["keepCover"].as_bool().unwrap_or(true);
-    let keep_lyrics = options["keepLyrics"].as_bool().unwrap_or(true);
+    let keep_lyrics_file = options["keepLyricsFile"].as_bool().unwrap_or(settings.convert_keep_lyrics_file);
+    let keep_lyrics_embed = options["keepLyricsEmbed"].as_bool().unwrap_or(settings.convert_keep_lyrics_embed);
+    let overwrite_original = options["overwriteOriginal"].as_bool().unwrap_or(settings.convert_overwrite_original);
     let resolved = media::resolve_convert_format(&format, &info)?.to_string();
     let src_parent = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
-    let parent = if !settings.convert_output_dir.trim().is_empty() {
+    let parent = if overwrite_original {
+        src_parent.clone()
+    } else if !settings.convert_output_dir.trim().is_empty() {
         PathBuf::from(settings.convert_output_dir.trim())
-    } else { src_parent };
+    } else { src_parent.clone() };
     std::fs::create_dir_all(&parent).map_err(|e| format!("无法创建输出文件夹: {e}"))?;
     let tmp = temp_output_path(&parent, &resolved);
     let spec = media::ConvertSpec { format, sample_rate, bitrate_kbps, channels };
@@ -5175,8 +5203,8 @@ fn convert_audio_file_sync(
         Ok(i) => i,
         Err(e) => { let _ = std::fs::remove_file(&tmp); return Err(e); }
     };
-    // Preserve requested metadata / cover / lyrics from the source file.
-    let extracted = if keep_metadata || keep_cover || keep_lyrics {
+    // Preserve requested metadata / cover / embedded lyrics from the source file.
+    let extracted = if keep_metadata || keep_cover || keep_lyrics_embed {
         match tagger::read_tags(&src) {
             Ok(t) => Some(t),
             Err(e) => {
@@ -5201,7 +5229,7 @@ fn convert_audio_file_sync(
                 Err(e) => { notes.push(format!("封面保留失败: {e}")); None }
             })
         } else { None };
-        let lyrics_ref = if keep_lyrics { ex.lyrics.as_deref().filter(|s| !s.trim().is_empty()) } else { None };
+        let lyrics_ref = if keep_lyrics_embed { ex.lyrics.as_deref().filter(|s| !s.trim().is_empty()) } else { None };
         // A song id obtained through the API (when logged in) replaces a missing id;
         // existing comments are preserved as before.
         let comment_owned: Option<String> = if keep_metadata { comment_override.or(ex.comment) } else { None };
@@ -5221,17 +5249,73 @@ fn convert_audio_file_sync(
             }
         }
     }
-    // Choose a non-conflicting output name in the output directory.
+    // Publish the verified output.  In overwrite mode the original is moved
+    // aside as a rollback copy, the new file takes its place (same stem, or
+    // the new extension), and only then is the old file deleted.  A failed
+    // publish restores the original untouched.
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
-    let mut final_path = parent.join(format!("{stem} (转换).{resolved}"));
-    let mut n = 2;
-    while final_path.exists() {
-        final_path = parent.join(format!("{stem} (转换) ({n}).{resolved}"));
-        n += 1;
+    let orig_ext = src.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let final_path;
+    if overwrite_original {
+        final_path = if orig_ext == resolved {
+            src.clone()
+        } else {
+            let mut cand = src.with_extension(&resolved);
+            let mut n = 2;
+            while cand.exists() && cand != src {
+                cand = src.with_file_name(format!("{stem} ({n}).{resolved}"));
+                n += 1;
+            }
+            cand
+        };
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let backup = parent.join(format!(".musichub-old-convert-{}-{}.bak", std::process::id(), nanos));
+        if let Err(e) = std::fs::rename(&src, &backup) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("替换原文件失败: {e}"));
+        }
+        if let Err(e) = std::fs::rename(&tmp, &final_path) {
+            let _ = std::fs::rename(&backup, &src);
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("保存输出文件失败: {e}"));
+        }
+        let _ = std::fs::remove_file(&backup);
+    } else {
+        let mut out_path = parent.join(format!("{stem} (转换).{resolved}"));
+        let mut n = 2;
+        while out_path.exists() {
+            out_path = parent.join(format!("{stem} (转换) ({n}).{resolved}"));
+            n += 1;
+        }
+        if let Err(e) = std::fs::rename(&tmp, &out_path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("保存输出文件失败: {e}"));
+        }
+        final_path = out_path;
     }
-    if let Err(e) = std::fs::rename(&tmp, &final_path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("保存输出文件失败: {e}"));
+    // "保留歌词文件": carry the same-stem .lrc beside the converted audio.
+    // In overwrite mode the existing sidecar already matches the target stem.
+    let mut final_lrc: Option<PathBuf> = None;
+    if keep_lyrics_file {
+        let src_lrc = src.with_extension("lrc");
+        let desired = final_path.with_extension("lrc");
+        if src_lrc.is_file() {
+            if desired == src_lrc {
+                final_lrc = Some(desired);
+            } else {
+                let mut cand = desired.clone();
+                let mut n = 2;
+                let out_stem = final_path.file_stem().and_then(|s| s.to_str()).unwrap_or(stem);
+                while cand.exists() {
+                    cand = final_path.with_file_name(format!("{out_stem} ({n}).lrc"));
+                    n += 1;
+                }
+                match std::fs::copy(&src_lrc, &cand) {
+                    Ok(_) => final_lrc = Some(cand),
+                    Err(e) => notes.push(format!("歌词文件复制失败: {e}")),
+                }
+            }
+        }
     }
     let size = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
     let final_ref = final_comment.as_deref().and_then(song_ref_from_comment);
@@ -5249,7 +5333,9 @@ fn convert_audio_file_sync(
         "bit_rate": out_info.bit_rate,
         "bits_per_sample": out_info.bits_per_sample,
         "size": size,
-        "kept": {"metadata": keep_metadata, "cover": expected_cover, "lyrics": expected_lyrics},
+        "lrc": final_lrc.as_ref().map(|p| p.to_string_lossy().to_string()),
+        "overwritten": overwrite_original,
+        "kept": {"metadata": keep_metadata, "cover": expected_cover, "lyrics_file": final_lrc.is_some(), "lyrics_embed": expected_lyrics},
         "song_id": out_song_id,
         "qq_mid": out_qq_mid,
         "source": out_source,
@@ -5665,16 +5751,6 @@ async fn fetch_song_detail(state: &AppState, r: &SongRef, cookie: &str) -> Resul
     }
 }
 
-fn qq_quality_for_repair(ne_quality: &str) -> &'static str {
-    match ne_quality {
-        "standard" => "M500",
-        "exhigh" => "M800",
-        "lossless" => "F000",
-        "hires" | "jyeffect" | "jymaster" => "AI00",
-        _ => "default",
-    }
-}
-
 #[derive(Clone)]
 enum RepairUrlRefresh {
     NetEase { client: reqwest::Client, cookie: String, song_id: i64, quality: String },
@@ -5812,8 +5888,8 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
     let src_parent = src.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let parent = if overwrite_original {
         src_parent.clone()
-    } else if !settings.convert_output_dir.trim().is_empty() {
-        PathBuf::from(settings.convert_output_dir.trim())
+    } else if !settings.repair_output_dir.trim().is_empty() {
+        PathBuf::from(settings.repair_output_dir.trim())
     } else {
         src_parent.clone()
     };
@@ -5836,7 +5912,7 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
                 }
             }
             let track = raw["no"].as_u64().map(|v| v as u32).filter(|v| *v > 0);
-            let requested_quality = settings.repair_quality.clone();
+            let requested_quality = settings.repair_quality_ne.clone();
             let url_info = netease::song_url_with_fallback(&state.client, song_id, &requested_quality, &cookie).await?;
             let url = url_info["url"].as_str().unwrap_or("").to_string();
             if url.is_empty() { return Err("无可用播放链接".into()); }
@@ -5888,7 +5964,7 @@ async fn repair_audio_file(app: AppHandle, state: State<'_, AppState>, path: Str
         }
         RepairDetail::Qq { cred, mid, raw } => {
             let media_mid = raw["file"]["media_mid"].as_str().filter(|s| !s.is_empty()).unwrap_or(&mid).to_string();
-            let requested_quality = qq_quality_for_repair(&settings.repair_quality).to_string();
+            let requested_quality = settings.repair_quality_qq.clone();
             let info = qqmusic::song_url_info_verified(&state.client, &cred, &mid, &media_mid, &requested_quality, false).await?;
             let url = info["url"].as_str().unwrap_or("").to_string();
             if url.is_empty() { return Err("无可用直链".into()); }
@@ -6207,13 +6283,19 @@ mod song_match_tests {
     }
 
     #[test]
-    fn repair_quality_maps_to_qq_quality() {
-        assert_eq!(qq_quality_for_repair("default"), "default");
-        assert_eq!(qq_quality_for_repair("standard"), "M500");
-        assert_eq!(qq_quality_for_repair("exhigh"), "M800");
-        assert_eq!(qq_quality_for_repair("lossless"), "F000");
-        assert_eq!(qq_quality_for_repair("hires"), "AI00");
-        assert_eq!(qq_quality_for_repair("sky"), "default");
+    fn repair_quality_is_platform_specific_and_defaults_to_highest() {
+        let mut s = Settings::default();
+        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("default", "default"));
+        s.repair_quality_ne = "lossless".into();
+        s.repair_quality_qq = "F000".into();
+        assert!(!validate_settings(&mut s));
+        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("lossless", "F000"));
+        s.repair_quality_ne = "F000".into(); // QQ code is not a valid NetEase quality
+        s.repair_quality_qq = "lossless".into(); // NetEase code is not a valid QQ quality
+        assert!(validate_settings(&mut s));
+        assert_eq!((s.repair_quality_ne.as_str(), s.repair_quality_qq.as_str()), ("default", "default"));
+        assert!(s.convert_keep_lyrics_file && s.convert_keep_lyrics_embed && !s.convert_overwrite_original);
+        assert!(s.repair_output_dir.is_empty());
     }
 }
 

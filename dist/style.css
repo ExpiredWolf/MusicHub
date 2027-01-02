@@ -649,7 +649,7 @@ img.lazy-cover:not([src]) { color: transparent; }
   .play-view { background: color-mix(in srgb, rgb(var(--theme-rgb)) 11%, #0b0b0d); }
 }
 @keyframes playIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.play-top { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 16px 26px 2px; }
+.play-top { --play-top-pad: 26px; position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding: var(--play-top-pad) var(--play-top-pad) 2px; }
 .play-top .play-icon-btn:first-child { font-size: 25px; line-height: 1; }
 .play-top-title { font-size: 12px; letter-spacing: .14em; color: rgba(255,255,255,.55); }
 .play-top-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -753,6 +753,11 @@ img.lazy-cover:not([src]) { color: transparent; }
 .play-ctrl.primary:hover { filter: brightness(1.08); }
 .play-quality-box { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; justify-self: end; }
 .play-quality-label { font-size: 10px; letter-spacing: .1em; color: rgba(255,255,255,.4); }
+/* Only the transport row keeps its labels in markup; the play page no longer
+   shows the "now playing" title or the play-order/quality captions. */
+.play-top > .play-top-title,
+.play-mode-label,
+.play-quality-label { display: none; }
 .play-quality-select { max-width: 260px; width: 100%; font-size: 12px; background: rgba(255,255,255,.055); border-color: rgba(255,255,255,.13); color: #f2f2f4; }
 .play-quality-select option { background: #18181b; color: #f2f2f4; }
 /* Auto-hide controls when the mouse stays still (keyboard shortcuts keep
@@ -790,7 +795,8 @@ img.lazy-cover:not([src]) { color: transparent; }
 .play-cover-hint { position: absolute; right: 12px; bottom: 12px; padding: 5px 10px; border-radius: 999px; font-size: 11px; letter-spacing: .08em; color: #fff; background: rgba(0,0,0,.58); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(10px); opacity: 0; transform: translateY(4px); transition: opacity .18s ease, transform .18s ease; pointer-events: none; }
 .play-cover-wrap:hover .play-cover-hint, .play-cover-wrap:focus-visible .play-cover-hint { opacity: 1; transform: none; }
 .cover-flow { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: #000; color: #f4f4f6; overflow: hidden; isolation: isolate; animation: playIn .22s ease; --cf-rgb: 210, 210, 214; }
-.cover-flow-top { display: flex; align-items: center; gap: 14px; padding: 18px 26px 4px; flex: 0 0 auto; z-index: 5; }
+.cover-flow-top { --cover-flow-pad: 26px; display: flex; align-items: center; gap: 14px; padding: var(--cover-flow-pad) var(--cover-flow-pad) 4px; flex: 0 0 auto; z-index: 5; }
+.cover-flow-top > .play-icon-btn:first-child { align-self: flex-start; }
 .cover-flow-heading { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .cover-flow-heading .play-top-title { white-space: nowrap; color: rgba(255,255,255,.68); }
 .cover-flow-count { font-size: 11px; color: rgba(255,255,255,.42); font-variant-numeric: tabular-nums; }
@@ -841,7 +847,7 @@ img.lazy-cover:not([src]) { color: transparent; }
 .cover-flow-lyric .cf-lyric-word.singing { color: #fff; }
 .cover-flow-lyric .cf-lyric-word.sung { color: rgb(var(--cf-rgb)); }
 @media (max-width: 760px) {
-  .cover-flow-top { padding: 12px 14px 2px; }
+  .cover-flow-top { --cover-flow-pad: 14px; padding: var(--cover-flow-pad) var(--cover-flow-pad) 2px; }
   .cover-flow-footer { padding: 0 16px; gap: 5px; }
   .cover-flow-title { font-size: 20px; }
   .cover-flow-sub { font-size: 12px; }
@@ -851,7 +857,7 @@ img.lazy-cover:not([src]) { color: transparent; }
   .cover-flow-nav.next { right: 8px; }
 }
 @media (max-height: 600px) {
-  .cover-flow-top { padding-top: 8px; }
+  .cover-flow-top { --cover-flow-pad: 14px; padding: var(--cover-flow-pad) var(--cover-flow-pad) 2px; }
   .cover-flow-footer { gap: 4px; }
   .cover-flow-title { font-size: 20px; }
   .cover-flow-sub { font-size: 12px; }
@@ -860,11 +866,11 @@ img.lazy-cover:not([src]) { color: transparent; }
 
 @media (max-width: 1000px) {
   .play-controls { padding: 2px 24px 12px; }
-  .play-top { padding: 14px 18px 4px; }
+  .play-top { --play-top-pad: 18px; padding: var(--play-top-pad) var(--play-top-pad) 4px; }
   .play-side { bottom: 28vh; }
 }
 @media (max-width: 760px) {
-  .play-top { padding: 10px 14px 4px; gap: 8px; }
+  .play-top { --play-top-pad: 14px; padding: var(--play-top-pad) var(--play-top-pad) 4px; gap: 8px; }
   .play-top-title { display: none; }
   .play-pill-btn { padding: 7px 11px; font-size: 11.5px; }
   .play-icon-btn { width: 34px; height: 34px; }
@@ -927,7 +933,7 @@ morph-icon svg { display: block; }
 @media (max-width: 420px) { .player-actions .select { max-width: 116px; } }
 
 @media (max-height: 650px) and (min-width: 761px) {
-  .play-top { padding: 10px 20px 2px; }
+  .play-top { --play-top-pad: 20px; padding: var(--play-top-pad) var(--play-top-pad) 2px; }
   .play-side { bottom: 27vh; }
   .play-meta { padding-top: 21vh; }
   .play-source { top: calc(21vh - 25px); }
@@ -941,7 +947,7 @@ morph-icon svg { display: block; }
   .play-ctrl.primary { width: 52px; height: 52px; }
 }
 @media (max-height: 480px) {
-  .play-top { padding-top: 6px; padding-bottom: 2px; }
+  .play-top { --play-top-pad: 16px; padding: var(--play-top-pad) var(--play-top-pad) 2px; }
   .play-side { bottom: 30vh; }
   .play-meta { padding-top: 20vh; }
   .play-source { top: calc(20vh - 22px); }
@@ -977,7 +983,7 @@ morph-icon svg { display: block; }
   .fav-pill-btn .fav-label { display: none; }
 }
 @media (max-width: 360px) {
-  .play-top { padding-left: 10px; padding-right: 10px; gap: 6px; }
+  .play-top { --play-top-pad: 10px; gap: 6px; }
   .play-top-actions { gap: 6px; }
   .play-download-btn { width: 34px; height: 34px; padding: 0 !important; justify-content: center; gap: 0; border-radius: 50%; }
   .play-download-btn .dl-label { display: none; }
@@ -1609,7 +1615,7 @@ html[data-theme="light"] .info-tip-global { background: #fff; color: var(--text)
 /* Immersive full-window playback and Cover Flow: hide the custom titlebar
    controls and remove their top spacing only while the play view is open. */
 html.play-open .titlebar { display: none !important; }
-html.play-open .play-top { padding-top: 14px; }
+html.play-open .play-top { padding-top: var(--play-top-pad); }
 html.play-open .cover-flow { padding-top: 0; }
 
 /* Touch devices can wake auto-hidden Cover Flow controls by touching/swiping. */

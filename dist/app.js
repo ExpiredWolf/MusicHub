@@ -249,7 +249,7 @@ async function loadAppVersion() {
   try { v = await invoke('app_version'); } catch (_) {
     try { if (window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) v = await window.__TAURI__.app.getVersion(); } catch (_) {}
   }
-  const display = formatAppVersion(v || '1.1.16');
+  const display = formatAppVersion(v || '1.1.17');
   state.version = display;
   const verEl = $('appVersion');
   if (verEl) verEl.textContent = `${display} · ${tr('重要信息使用 Windows DPAPI 加密存储')}`;
@@ -304,8 +304,6 @@ function applyStaticI18n(root = document) {
   const optOff = L === 'en' ? 'Off' : L === 'zh-Hant' ? '關閉' : '关闭';
   const optLabels = [
     ['#setCoverflowLyrics', { auto: optAuto, on: optOn, off: optOff }],
-    ['#setSpectrumEnabled', { on: optOn, off: optOff }],
-    ['#setAutoNumber', { on: optOn, off: optOff }],
   ];
   for (const [sel, labels] of optLabels) {
     document.querySelectorAll(sel + ' option').forEach(opt => {
@@ -605,6 +603,13 @@ function updatePlayOrderUI(animate = false) {
   }
   const text = $('playModeText');
   if (text) text.textContent = label;
+  const mini = $('miniPlayOrderBtn');
+  if (mini) {
+    mini.title = tr('播放顺序：{mode}（点击切换）', { mode: label });
+    mini.setAttribute('aria-label', tr('播放顺序：{mode}', { mode: label }));
+    mini.dataset.mode = info.id;
+    setMorphIcon($('miniPlayOrderIcon'), info.icon, animate);
+  }
   // Same-position icon swap uses morphicons spring "snappy" at 1x speed.
   setMorphIcon($('playModeIcon'), info.icon, animate);
   const a = audioEl();
@@ -2831,7 +2836,8 @@ const CONVERT_FORMAT_VALUES = ['mp3', 'flac', 'm4a', 'ogg', 'wav'];
 const CONVERT_SR_VALUES = ['source', '32000', '44100', '48000', '96000', '192000'];
 const CONVERT_BR_VALUES = ['source', '128', '160', '192', '256', '320'];
 const CONVERT_CH_VALUES = ['original', 'stereo', 'mono'];
-const REPAIR_QUALITY_VALUES = ['default', 'standard', 'exhigh', 'lossless', 'hires', 'jyeffect', 'sky', 'jymaster', 'dolby'];
+const REPAIR_QUALITY_NE_VALUES = ['default', 'standard', 'exhigh', 'lossless', 'hires', 'jyeffect', 'sky', 'jymaster', 'dolby'];
+const REPAIR_QUALITY_QQ_VALUES = ['default', 'AI00', 'Q000', 'Q001', 'Q003', 'DT03', 'F000', 'O801', 'M800', 'M500'];
 
 function convertBaseName(p) { return String(p || '').split(/[\\/]/).pop() || String(p || ''); }
 
@@ -2952,7 +2958,7 @@ function convertQuickMetaDeps() {
 }
 
 const MIRROR_CONTROL_MAP = {
-  setMetadataWrite: { key: 'metadata_write', kind: 'chk' }, setRepairMetaWrite: { key: 'metadata_write', kind: 'chk' }, cvMetaWrite: { key: 'metadata_write', kind: 'chk' },
+  setMetadataWrite: { key: 'metadata_write', kind: 'chk' },
   setWriteCover: { key: 'write_cover', kind: 'chk' }, setRepairCover: { key: 'repair_cover', kind: 'chk' }, cvRepairCover: { key: 'repair_cover', kind: 'chk' },
   setHqCover: { key: 'hq_cover', kind: 'chk' }, setRepairHqCover: { key: 'hq_cover', kind: 'chk' }, cvHqCover: { key: 'hq_cover', kind: 'chk' },
   setLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' }, setRepairLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' }, cvLyricsSidecar: { key: 'lyrics_sidecar', kind: 'chk' },
@@ -2960,11 +2966,15 @@ const MIRROR_CONTROL_MAP = {
   setLyricsTranslation: { key: 'lyrics_translation', kind: 'val' }, setRepairLyricsTranslation: { key: 'lyrics_translation', kind: 'val' }, cvLyricsTranslation: { key: 'lyrics_translation', kind: 'val' },
   setRepairOverwriteOriginal: { key: 'repair_overwrite_original', kind: 'chk' }, cvOverwriteOriginal: { key: 'repair_overwrite_original', kind: 'chk' },
   setRepairMatchMode: { key: 'repair_match_mode', kind: 'val' }, cvRepairMatchMode: { key: 'repair_match_mode', kind: 'val' },
+  setRepairQualityNe: { key: 'repair_quality_ne', kind: 'val' }, cvRepairQualityNe: { key: 'repair_quality_ne', kind: 'val' },
+  setRepairQualityQq: { key: 'repair_quality_qq', kind: 'val' }, cvRepairQualityQq: { key: 'repair_quality_qq', kind: 'val' },
 };
 function syncMetadataLyricsMirrors(s) {
   s = s || state.settings || {};
+  const neQ = REPAIR_QUALITY_NE_VALUES.includes(s.repair_quality_ne) ? s.repair_quality_ne : 'default';
+  const qqQ = REPAIR_QUALITY_QQ_VALUES.includes(s.repair_quality_qq) ? s.repair_quality_qq : 'default';
   const pairs = [
-    ['metadata_write', s.metadata_write !== false, 'chk', ['setMetadataWrite', 'setRepairMetaWrite', 'cvMetaWrite']],
+    ['metadata_write', s.metadata_write !== false, 'chk', ['setMetadataWrite']],
     ['write_cover', s.write_cover !== false, 'chk', ['setWriteCover']],
     ['repair_cover', s.repair_cover !== false, 'chk', ['setRepairCover', 'cvRepairCover']],
     ['hq_cover', s.hq_cover === true, 'chk', ['setHqCover', 'setRepairHqCover', 'cvHqCover']],
@@ -2973,6 +2983,8 @@ function syncMetadataLyricsMirrors(s) {
     ['lyrics_translation', ['classic', 'standard', 'none'].includes(s.lyrics_translation) ? s.lyrics_translation : 'none', 'val', ['setLyricsTranslation', 'setRepairLyricsTranslation', 'cvLyricsTranslation']],
     ['repair_overwrite_original', s.repair_overwrite_original === true, 'chk', ['setRepairOverwriteOriginal', 'cvOverwriteOriginal']],
     ['repair_match_mode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact', 'val', ['setRepairMatchMode', 'cvRepairMatchMode']],
+    ['repair_quality_ne', neQ, 'val', ['setRepairQualityNe', 'cvRepairQualityNe']],
+    ['repair_quality_qq', qqQ, 'val', ['setRepairQualityQq', 'cvRepairQualityQq']],
   ];
   for (const [, v, kind, ids] of pairs) {
     for (const id of ids) {
@@ -3001,10 +3013,25 @@ function handleMirrorControlChange(sourceId) {
   autoSaveSettings(true);
   return true;
 }
-function syncOutputDirControls(dir) {
-  const v = String(dir || '');
-  for (const id of ['setConvertOutputDir', 'cvOutputDir']) {
-    const el = $(id); if (el) el.value = v;
+function syncOutputDirControls() {
+  const s = state.settings || {};
+  const set = (id, v) => { const el = $(id); if (el) el.value = String(v || ''); };
+  set('setConvertOutputDir', s.convert_output_dir || '');
+  set('setRepairOutputDir', s.repair_output_dir || '');
+  set('cvOutputDir', state.convert.mode === 'repair' ? (s.repair_output_dir || '') : (s.convert_output_dir || ''));
+}
+function syncOverwriteDirUi() {
+  const cLock = !!($('setConvertOverwriteOriginal') && $('setConvertOverwriteOriginal').checked);
+  const cRow = $('rowConvertOutputDir');
+  if (cRow) {
+    cRow.classList.toggle('is-disabled', cLock);
+    cRow.querySelectorAll('input,button').forEach(el => { el.disabled = cLock; });
+  }
+  const rLock = !!($('setRepairOverwriteOriginal') && $('setRepairOverwriteOriginal').checked);
+  const rRow = $('rowRepairOutputDir');
+  if (rRow) {
+    rRow.classList.toggle('is-disabled', rLock);
+    rRow.querySelectorAll('input,button').forEach(el => { el.disabled = rLock; });
   }
 }
 // Deep-copied settings snapshot taken when a task/batch starts.  Running tasks
@@ -3021,8 +3048,12 @@ function repairOverwriteEnabled() {
   const el = $('cvOverwriteOriginal');
   return !!(el && el.checked);
 }
+function convertQuickOverwriteEnabled() {
+  const el = $('cvConvertOverwrite');
+  return !!(el && el.checked);
+}
 function repairOutputDirLocked() {
-  return state.convert.mode === 'repair' && repairOverwriteEnabled();
+  return state.convert.mode === 'repair' ? repairOverwriteEnabled() : convertQuickOverwriteEnabled();
 }
 function syncRepairOverwriteUi() {
   const locked = repairOutputDirLocked();
@@ -3032,24 +3063,62 @@ function syncRepairOverwriteUi() {
     const el = $(id); if (!el) return;
     el.disabled = locked;
   });
+  syncOverwriteDirUi();
 }
 async function pickConvertOutputDir() {
-  if (repairOutputDirLocked()) return;
   const cur = (state.settings && state.settings.convert_output_dir) || '';
   try {
     const dir = await invoke('pick_folder', { defaultPath: cur || null, title: tr('选择输出文件夹') });
     if (!dir) return;
     state.settings = state.settings || {};
     state.settings.convert_output_dir = dir;
-    syncOutputDirControls(dir);
+    syncOutputDirControls();
     await autoSaveSettings(true);
   } catch (e) { toast(String(e), 'err'); }
 }
 function clearConvertOutputDir() {
-  if (repairOutputDirLocked()) return;
   state.settings = state.settings || {};
   state.settings.convert_output_dir = '';
-  syncOutputDirControls('');
+  syncOutputDirControls();
+  autoSaveSettings(true);
+}
+async function pickRepairOutputDir() {
+  const cur = (state.settings && state.settings.repair_output_dir) || '';
+  try {
+    const dir = await invoke('pick_folder', { defaultPath: cur || null, title: tr('选择输出目录') });
+    if (!dir) return;
+    state.settings = state.settings || {};
+    state.settings.repair_output_dir = dir;
+    syncOutputDirControls();
+    await autoSaveSettings(true);
+  } catch (e) { toast(String(e), 'err'); }
+}
+function clearRepairOutputDir() {
+  if ($('setRepairOverwriteOriginal') && $('setRepairOverwriteOriginal').checked) return;
+  state.settings = state.settings || {};
+  state.settings.repair_output_dir = '';
+  syncOutputDirControls();
+  autoSaveSettings(true);
+}
+async function pickQuickOutputDir() {
+  if (repairOutputDirLocked()) return;
+  const field = state.convert.mode === 'repair' ? 'repair_output_dir' : 'convert_output_dir';
+  const cur = (state.settings && state.settings[field]) || '';
+  try {
+    const dir = await invoke('pick_folder', { defaultPath: cur || null, title: tr(state.convert.mode === 'repair' ? '选择输出目录' : '选择输出文件夹') });
+    if (!dir) return;
+    state.settings = state.settings || {};
+    state.settings[field] = dir;
+    syncOutputDirControls();
+    await autoSaveSettings(true);
+  } catch (e) { toast(String(e), 'err'); }
+}
+function clearQuickOutputDir() {
+  if (repairOutputDirLocked()) return;
+  const field = state.convert.mode === 'repair' ? 'repair_output_dir' : 'convert_output_dir';
+  state.settings = state.settings || {};
+  state.settings[field] = '';
+  syncOutputDirControls();
   autoSaveSettings(true);
 }
 function syncConvertQuickSettings() {
@@ -3063,10 +3132,13 @@ function syncConvertQuickSettings() {
   set('cvChannels', CONVERT_CH_VALUES.includes(s.convert_channels) ? s.convert_channels : 'original');
   set('cvKeepMetadata', s.convert_keep_metadata !== false);
   set('cvKeepCover', s.convert_keep_cover !== false);
-  set('cvKeepLyrics', s.convert_keep_lyrics !== false);
-  set('cvRepairQuality', has('cvRepairQuality', s.repair_quality) ? s.repair_quality : 'default');
+  set('cvKeepLyricsFile', s.convert_keep_lyrics_file !== false);
+  set('cvKeepLyricsEmbed', s.convert_keep_lyrics_embed !== false);
+  set('cvConvertOverwrite', s.convert_overwrite_original === true);
+  set('cvRepairQualityNe', has('cvRepairQualityNe', s.repair_quality_ne) ? s.repair_quality_ne : 'default');
+  set('cvRepairQualityQq', has('cvRepairQualityQq', s.repair_quality_qq) ? s.repair_quality_qq : 'default');
   syncMetadataLyricsMirrors(s);
-  syncOutputDirControls(s.convert_output_dir || '');
+  syncOutputDirControls();
   updateConvertConstraints();
   renderConvertRunState();
   syncRepairOverwriteUi();
@@ -3081,7 +3153,9 @@ function readConvertOptionsFromControls() {
     channels: val('cvChannels') || 'original',
     keepMetadata: $('cvKeepMetadata') ? $('cvKeepMetadata').checked : true,
     keepCover: $('cvKeepCover') ? $('cvKeepCover').checked : true,
-    keepLyrics: $('cvKeepLyrics') ? $('cvKeepLyrics').checked : true,
+    keepLyricsFile: $('cvKeepLyricsFile') ? $('cvKeepLyricsFile').checked : true,
+    keepLyricsEmbed: $('cvKeepLyricsEmbed') ? $('cvKeepLyricsEmbed').checked : true,
+    overwriteOriginal: $('cvConvertOverwrite') ? $('cvConvertOverwrite').checked : false,
   };
 }
 
@@ -3297,6 +3371,7 @@ function setConvertMode(mode, silent = false) {
   const cp = $('convertModePanel-convert'), rp = $('convertModePanel-repair');
   if (cp) cp.classList.toggle('hidden', state.convert.mode !== 'convert');
   if (rp) rp.classList.toggle('hidden', state.convert.mode !== 'repair');
+  syncOutputDirControls();
   syncRepairOverwriteUi();
   refreshTaskControlsUi();
 }
@@ -3320,10 +3395,14 @@ async function commitQuickSettings() {
   s.convert_channels = CONVERT_CH_VALUES.includes(val('cvChannels', 'original')) ? val('cvChannels', 'original') : 'original';
   s.convert_keep_metadata = chk('cvKeepMetadata', true);
   s.convert_keep_cover = chk('cvKeepCover', true);
-  s.convert_keep_lyrics = chk('cvKeepLyrics', true);
-  s.convert_output_dir = $('cvOutputDir') ? $('cvOutputDir').value.trim() : (s.convert_output_dir || '');
-  s.repair_quality = REPAIR_QUALITY_VALUES.includes(val('cvRepairQuality', 'default')) ? val('cvRepairQuality', 'default') : 'default';
-  s.metadata_write = chk('cvMetaWrite', s.metadata_write !== false);
+  s.convert_keep_lyrics_file = chk('cvKeepLyricsFile', true);
+  s.convert_keep_lyrics_embed = chk('cvKeepLyricsEmbed', true);
+  s.convert_overwrite_original = chk('cvConvertOverwrite', s.convert_overwrite_original === true);
+  const quickDir = $('cvOutputDir') ? $('cvOutputDir').value.trim() : '';
+  if (state.convert.mode === 'repair') s.repair_output_dir = quickDir;
+  else s.convert_output_dir = quickDir;
+  s.repair_quality_ne = REPAIR_QUALITY_NE_VALUES.includes(val('cvRepairQualityNe', 'default')) ? val('cvRepairQualityNe', 'default') : 'default';
+  s.repair_quality_qq = REPAIR_QUALITY_QQ_VALUES.includes(val('cvRepairQualityQq', 'default')) ? val('cvRepairQualityQq', 'default') : 'default';
   s.repair_cover = chk('cvRepairCover', s.repair_cover !== false);
   s.hq_cover = chk('cvHqCover', s.hq_cover === true);
   s.lyrics_sidecar = chk('cvLyricsSidecar', s.lyrics_sidecar !== false);
@@ -3340,13 +3419,16 @@ async function commitQuickSettings() {
   mirror('setConvertChannels', s.convert_channels);
   mirror('setConvertKeepMetadata', s.convert_keep_metadata);
   mirror('setConvertKeepCover', s.convert_keep_cover);
-  mirror('setConvertKeepLyrics', s.convert_keep_lyrics);
-  mirror('setConvertOutputDir', s.convert_output_dir);
-  mirror('setRepairQuality', s.repair_quality);
+  mirror('setConvertKeepLyricsFile', s.convert_keep_lyrics_file);
+  mirror('setConvertKeepLyricsEmbed', s.convert_keep_lyrics_embed);
+  mirror('setConvertOverwriteOriginal', s.convert_overwrite_original);
+  mirror('setRepairQualityNe', s.repair_quality_ne);
+  mirror('setRepairQualityQq', s.repair_quality_qq);
   mirror('setRepairOverwriteOriginal', s.repair_overwrite_original);
   mirror('setRepairMatchMode', s.repair_match_mode);
   syncMetadataLyricsMirrors(s);
-  syncOutputDirControls(s.convert_output_dir);
+  syncOutputDirControls();
+  syncOverwriteDirUi();
   updateConvertConstraints();
   try { await autoSaveSettings(true); } catch (_) {}
   refreshTaskControlsUi();
@@ -4093,7 +4175,7 @@ function buildSettingsChapters() {
   const group = id => $(id)?.closest('section.settings-group');
   const audio = group('setNeQuality'), metadata = group('setMetadataWrite'), lyrics = group('setLyricsSidecar');
   const naming = group('setAutoNumber'), records = group('setDeleteFileWithRecord'), locations = group('setNeDir'), preset = group('setDevicePreset');
-  const convert = group('setConvertFormat'), repair = group('setRepairQuality');
+  const convert = group('setConvertFormat'), repair = group('setRepairQualityNe');
   const theme = group('setTheme'), appearance = group('setLanguage');
   const githubPanel = $('settingsGithub');
   const versionPanel = $('aboutVersion')?.closest('.panel');
@@ -4190,7 +4272,7 @@ function initSettingsNavigation() {
     }
   }
   for (const select of document.querySelectorAll('#view-settings select')) {
-    if (['setDevicePreset','setConvertSampleRate','setConvertBitrate','setLanguage','setAutoNumber'].includes(select.id)) continue;
+    if (['setDevicePreset','setConvertSampleRate','setConvertBitrate','setLanguage'].includes(select.id)) continue;
     const group = document.createElement('div');
     group.className = 'option-group';
     group.setAttribute('role','radiogroup');
@@ -4296,11 +4378,11 @@ function renderSettings() {
   set('setQqNaming', s.qq_naming || NAMING_DEFAULT);
   set('setLanguage', normalizeLangPref(s.language));
   set('setCoverflowLyrics', s.coverflow_lyrics || 'auto');
-  set('setSpectrumEnabled', s.spectrum_enabled === false ? 'off' : 'on');
+  set('setSpectrumEnabled', s.spectrum_enabled !== false);
   set('setLiquidGlass', s.liquid_glass !== false);
   set('setUiAnimations', s.ui_animations !== false);
   set('setShowLyricTranslation', s.show_lyric_translation !== false);
-  set('setAutoNumber', s.auto_number ? 'on' : 'off');
+  set('setAutoNumber', s.auto_number === true);
   set('setProgressiveCover', s.progressive_cover !== false);
   set('setDeleteFileWithRecord', s.delete_file_on_record_remove !== false);
   set('setConvertFormat', ['mp3', 'flac', 'm4a', 'ogg', 'wav'].includes(s.convert_format) ? s.convert_format : 'mp3');
@@ -4309,9 +4391,13 @@ function renderSettings() {
   set('setConvertChannels', ['original', 'stereo', 'mono'].includes(s.convert_channels) ? s.convert_channels : 'original');
   set('setConvertKeepMetadata', s.convert_keep_metadata !== false);
   set('setConvertKeepCover', s.convert_keep_cover !== false);
-  set('setConvertKeepLyrics', s.convert_keep_lyrics !== false);
+  set('setConvertKeepLyricsFile', s.convert_keep_lyrics_file !== false);
+  set('setConvertKeepLyricsEmbed', s.convert_keep_lyrics_embed !== false);
+  set('setConvertOverwriteOriginal', s.convert_overwrite_original === true);
   set('setConvertOutputDir', s.convert_output_dir || '');
-  set('setRepairQuality', hasOpt('setRepairQuality', s.repair_quality) ? s.repair_quality : 'default');
+  set('setRepairQualityNe', hasOpt('setRepairQualityNe', s.repair_quality_ne) ? s.repair_quality_ne : 'default');
+  set('setRepairQualityQq', hasOpt('setRepairQualityQq', s.repair_quality_qq) ? s.repair_quality_qq : 'default');
+  set('setRepairOutputDir', s.repair_output_dir || '');
   set('setRepairOverwriteOriginal', s.repair_overwrite_original === true);
   set('setRepairMatchMode', s.repair_match_mode === 'fuzzy' ? 'fuzzy' : 'exact');
   if (typeof syncConvertQuickSettings === 'function') syncConvertQuickSettings();
@@ -4419,12 +4505,16 @@ function collectSettingsFromDom() {
     convert_channels: (() => { const v = val('setConvertChannels', cur.convert_channels || 'original'); return ['original', 'stereo', 'mono'].includes(v) ? v : 'original'; })(),
     convert_keep_metadata: chk('setConvertKeepMetadata', cur.convert_keep_metadata !== false),
     convert_keep_cover: chk('setConvertKeepCover', cur.convert_keep_cover !== false),
-    convert_keep_lyrics: chk('setConvertKeepLyrics', cur.convert_keep_lyrics !== false),
+    convert_keep_lyrics_file: chk('setConvertKeepLyricsFile', cur.convert_keep_lyrics_file !== false),
+    convert_keep_lyrics_embed: chk('setConvertKeepLyricsEmbed', cur.convert_keep_lyrics_embed !== false),
+    convert_overwrite_original: chk('setConvertOverwriteOriginal', cur.convert_overwrite_original === true),
     convert_output_dir: $('setConvertOutputDir') ? $('setConvertOutputDir').value.trim() : (cur.convert_output_dir || ''),
     repair_upgrade_audio: false,
     repair_overwrite_original: chk('setRepairOverwriteOriginal', cur.repair_overwrite_original === true),
     repair_match_mode: (() => { const v = val('setRepairMatchMode', cur.repair_match_mode || 'exact'); return v === 'fuzzy' ? 'fuzzy' : 'exact'; })(),
-    repair_quality: (() => { const v = val('setRepairQuality', cur.repair_quality || 'default'); return ['default','standard','exhigh','lossless','hires','jyeffect','sky','jymaster','dolby'].includes(v) ? v : 'default'; })(),
+    repair_quality_ne: (() => { const v = val('setRepairQualityNe', cur.repair_quality_ne || 'default'); return REPAIR_QUALITY_NE_VALUES.includes(v) ? v : 'default'; })(),
+    repair_quality_qq: (() => { const v = val('setRepairQualityQq', cur.repair_quality_qq || 'default'); return REPAIR_QUALITY_QQ_VALUES.includes(v) ? v : 'default'; })(),
+    repair_output_dir: $('setRepairOutputDir') ? $('setRepairOutputDir').value.trim() : (cur.repair_output_dir || ''),
     netease_dir: ($('setNeDir') ? $('setNeDir').value.trim() : (cur.netease_dir || '')),
     qq_dir: ($('setQqDir') ? $('setQqDir').value.trim() : (cur.qq_dir || '')),
     mv_dir: ($('setMvDir') ? $('setMvDir').value.trim() : (cur.mv_dir || '')),
@@ -4436,8 +4526,8 @@ function collectSettingsFromDom() {
     ui_animations: chk('setUiAnimations', cur.ui_animations !== false),
     show_lyric_translation: chk('setShowLyricTranslation', cur.show_lyric_translation !== false),
     coverflow_lyrics: $('setCoverflowLyrics') ? $('setCoverflowLyrics').value : (cur.coverflow_lyrics || 'auto'),
-    spectrum_enabled: $('setSpectrumEnabled') ? $('setSpectrumEnabled').value !== 'off' : (cur.spectrum_enabled !== false),
-    auto_number: $('setAutoNumber') ? $('setAutoNumber').value === 'on' : !!cur.auto_number,
+    spectrum_enabled: chk('setSpectrumEnabled', cur.spectrum_enabled !== false),
+    auto_number: chk('setAutoNumber', !!cur.auto_number),
   });
 }
 function setSettingsStatus(text, cls = 'ok') {
@@ -7104,7 +7194,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await autoSaveSettings(true);
     recenterActiveLyric();
   });
-  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairMetaWrite', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyrics', 'setRepairQuality', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
+  ['setNeQuality', 'setQqQuality', 'setChannels', 'setMetadataWrite', 'setWriteCover', 'setRepairCover', 'setHqCover', 'setRepairHqCover', 'setLyricsSidecar', 'setRepairLyricsSidecar', 'setLyricsEmbed', 'setRepairLyricsEmbed', 'setLyricsTranslation', 'setRepairLyricsTranslation', 'setTheme', 'setCoverflowLyrics', 'setSpectrumEnabled', 'setAutoNumber', 'setProgressiveCover', 'setDeleteFileWithRecord', 'setConvertFormat', 'setConvertSampleRate', 'setConvertBitrate', 'setConvertChannels', 'setConvertKeepMetadata', 'setConvertKeepCover', 'setConvertKeepLyricsFile', 'setConvertKeepLyricsEmbed', 'setConvertOverwriteOriginal', 'setRepairQualityNe', 'setRepairQualityQq', 'setRepairOverwriteOriginal', 'setRepairMatchMode'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -7116,7 +7206,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       autoSaveSettings(true);
     });
   });
-  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyrics', 'cvLyricsTranslation', 'cvRepairQuality', 'cvRepairMatchMode', 'cvMetaWrite', 'cvRepairCover', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
+  ['cvFormat', 'cvSampleRate', 'cvBitrate', 'cvChannels', 'cvKeepMetadata', 'cvKeepCover', 'cvKeepLyricsFile', 'cvKeepLyricsEmbed', 'cvConvertOverwrite', 'cvLyricsTranslation', 'cvRepairQualityNe', 'cvRepairQualityQq', 'cvRepairMatchMode', 'cvRepairCover', 'cvHqCover', 'cvLyricsSidecar', 'cvLyricsEmbed', 'cvOverwriteOriginal'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
@@ -7130,7 +7220,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         state.settings.write_cover = true;
         state.settings.repair_cover = true;
       }
-      if (id === 'cvMetaWrite') convertQuickMetaDeps();
+      if (id === 'cvConvertOverwrite' || id === 'cvOverwriteOriginal') syncRepairOverwriteUi();
       commitQuickSettings();
     });
   });

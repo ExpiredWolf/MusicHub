@@ -334,6 +334,11 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
   #playerBar .player-actions { grid-area: 1 / 4 / 3; justify-content: flex-end; min-width: 0; }
   #playerBar .player-actions .select { min-width: 0; width: 140px; }
 }
+@media (max-width: 420px) {
+  #playerBar .player-controls { gap: 5px; }
+  #playerBar .icon-btn { width: 32px; height: 32px; }
+  #playerBar .icon-btn.play { width: 38px; height: 38px; }
+}
 @media (max-width: 900px) {
   .home-search { padding: 6px 7px 6px 12px; gap: 8px; }
   .home-search .btn { padding-inline: 14px; }
@@ -360,6 +365,13 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 .nav-item.active, html[data-theme="light"] .nav-item.active { box-shadow: none; }
 .task-tab.has-error { box-shadow: none !important; }
 .input:focus, .select:focus { outline: 2px solid var(--studio-accent-text); outline-offset: 2px; }
+:root { --settings-field-border: rgba(255,255,255,.24); }
+html[data-theme="light"] { --settings-field-border: rgba(0,0,0,.22); }
+/* Settings dropdowns and path fields keep a thin gray edge so they read as fields. */
+#view-settings select.select,
+#view-settings .dir-picker {
+  border-color: var(--settings-field-border) !important;
+}
 
 /* Quick-settings checkboxes use the same switch interaction as Settings.
    Two columns at comfortable widths; one on very narrow windows. */
@@ -426,9 +438,19 @@ html[data-theme="light"] { --studio-rail: #eaeaea; --bg: #f5f5f5; --studio-surfa
 #view-settings .settings-row:has(> .option-group) > :first-child { flex:0 0 132px; }
 #view-settings select[hidden] { display:none!important; }
 .option-group { display:flex; gap:10px 24px; flex:1; min-width:0; flex-wrap:wrap; }
-#setNeQuality + .option-group, #setQqQuality + .option-group, #setRepairQuality + .option-group {
+#setNeQuality + .option-group, #setQqQuality + .option-group, #setRepairQualityNe + .option-group, #setRepairQualityQq + .option-group {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:10px 14px;
 }
+#view-settings .settings-row.is-disabled { opacity:.55; }
+#view-settings .settings-row.is-disabled .dir-picker { cursor:not-allowed; }
+#view-settings .naming-reset-btn { width:30px; height:30px; min-height:0; padding:0; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); background:var(--studio-raised); color:var(--text); }
+#view-settings .naming-reset-btn:hover { background:var(--panel-strong); }
+/* Cover Flow lyrics keeps its three states (auto / on / off) as a compact segmented switch. */
+#setCoverflowLyrics + .option-group { display:inline-flex; flex:0 0 auto; gap:2px; padding:3px; border-radius:999px; background:var(--studio-raised); }
+#setCoverflowLyrics + .option-group label { min-height:0; padding:4px 12px; border-radius:999px; color:var(--muted); gap:0; }
+#setCoverflowLyrics + .option-group label:has(:checked) { background:var(--studio-highlight); color:var(--studio-ink); font-weight:650; }
+#setCoverflowLyrics + .option-group input { position:absolute; opacity:0; width:0; height:0; margin:0; }
+#setCoverflowLyrics + .option-group label:has(input:focus-visible) { outline:2px solid var(--studio-highlight); outline-offset:2px; }
 .option-group label { display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--muted); font-size:13px; min-height:24px; }
 .option-group input { accent-color:var(--studio-accent-text); width:15px; height:15px; cursor:pointer; flex:none; margin:0; }
 .option-group label:hover, .option-group label:has(:checked) { color:var(--text); }
@@ -507,27 +529,56 @@ html[data-theme="light"] .track-quality { color:#925300; }
 #playView .play-top .play-icon-btn morph-icon { display:flex; }
 /* The player always uses the artwork palette, including in a light workspace. */
 #playQualitySelect {
-  color-scheme:dark; color:#fff; border-radius:18px; padding:8px 12px;
-  background-color:rgba(12,12,16,.58);
-  background-color:color-mix(in srgb,rgb(var(--theme-rgb)) 16%,rgba(12,12,16,.68));
+  color-scheme:dark; color:#fff; border-radius:9px; padding:8px 12px;
+  background-color:rgba(255,255,255,.055);
   font-weight:550; min-width:0; text-overflow:ellipsis; cursor:pointer;
 }
+#playQualitySelect:hover { background-color:rgba(255,255,255,.12); }
 #playQualitySelect:focus-visible { outline:2px solid rgb(var(--theme-rgb)); }
 #playQualitySelect option {
   color:#fff; background-color:#202027;
   background-color:color-mix(in srgb,rgb(var(--theme-rgb)) 13%,#141419);
 }
+/* Every dropdown shares the same menu geometry (pill control, rounded floating
+   picker, pill options, checkmark on the selected row). Colors stay local. */
 @supports (appearance:base-select) {
-  #playQualitySelect, #playQualitySelect::picker(select) { appearance:base-select; }
-  #playQualitySelect { align-items:center; gap:10px; white-space:nowrap; overflow:hidden; }
-  #playQualitySelect::picker-icon { color:inherit; font-size:10px; }
-  #playQualitySelect::picker(select) {
-    color:white; background:color-mix(in srgb,rgb(var(--theme-rgb)) 13%,#141419);
+  select.select.select, select.select.select::picker(select) { appearance:base-select; }
+  select.select.select {
+    align-items:center; gap:10px; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; border-radius:9px; cursor:pointer;
+  }
+  select.select.select::picker-icon { color:inherit; font-size:10px; }
+  select.select.select::picker(select) {
+    color:var(--text); background-color:var(--studio-surface);
     border:0; border-radius:15px; padding:5px; margin-block:6px;
     max-height:min(55vh,360px); min-width:min(180px,85vw);
+    box-shadow:0 12px 35px rgba(0,0,0,.3),inset 0 1px 1px rgba(255,255,255,.14);
+  }
+  html[data-theme="light"] select.select.select::picker(select) {
+    box-shadow:0 12px 35px rgba(20,24,40,.16),inset 0 1px 1px rgba(255,255,255,.85);
+  }
+  select.select.select option {
+    display:flex; align-items:center; gap:8px;
+    background:transparent; color:inherit;
+    padding:8px 10px; border-radius:10px; font-size:13px; cursor:pointer;
+  }
+  select.select.select option:is(:hover,:focus-visible) { background:var(--studio-raised); }
+  select.select.select option:checked { background:var(--studio-highlight); color:var(--studio-ink); }
+  select.select.select option:disabled { opacity:.45; cursor:not-allowed; }
+  /* Morphicons "check" (Lucide path M20 6 9 17l-5-5) as a currentColor mask. */
+  select.select.select option::checkmark {
+    content:""; display:block; flex:0 0 auto; order:-1;
+    width:14px; height:14px; margin:0; padding:0; border:0;
+    background-color:currentColor; opacity:0;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  select.select.select option:checked::checkmark { opacity:1; }
+  #playQualitySelect::picker(select) {
+    color:white; background-color:#16161b;
+    background-color:color-mix(in srgb,rgb(var(--theme-rgb)) 13%,#141419);
     box-shadow:0 12px 35px #0005,inset 0 1px 1px #fff3;
   }
-  #playQualitySelect option { background:transparent; padding:8px 10px; border-radius:10px; font-size:13px; }
   #playQualitySelect option:is(:hover,:focus-visible) { background:rgba(var(--theme-rgb),.19); }
   #playQualitySelect option:checked { background:rgb(var(--theme-rgb)); color:#101014; }
 }
@@ -544,10 +595,10 @@ html.liquid-glass[data-theme="light"] {
 html.liquid-glass #playView {
   --glint:rgba(255,255,255,.2); --rim:rgba(255,255,255,.36); --shade:rgba(0,0,0,.19);
 }
-html.liquid-glass #playView :is(.play-icon-btn,.play-pill-btn,.play-mode-btn,.play-ctrl:not(.primary)):not(.is-fav) {
+html.liquid-glass #playView :is(.play-icon-btn,.play-pill-btn,.play-mode-btn,.play-ctrl:not(.primary),#playQualitySelect):not(.is-fav) {
   background-color:rgba(25,24,30,.24);
 }
-html.liquid-glass #playView :is(.play-icon-btn,.play-pill-btn,.play-mode-btn,.play-ctrl:not(.primary)):hover {
+html.liquid-glass #playView :is(.play-icon-btn,.play-pill-btn,.play-mode-btn,.play-ctrl:not(.primary),#playQualitySelect):hover {
   background-color:rgba(var(--theme-rgb),.26);
 }
 html.liquid-glass body :is(.btn,.avatar-btn,.task-ctl-btn,.task-tool-btn,.play-icon-btn,.play-pill-btn,.play-ctrl,.play-mode-btn,#playQualitySelect,#playerBar .icon-btn,#playerQuality,.tab.active,.nav-item.active) {
@@ -562,6 +613,32 @@ html.liquid-glass body :is(.btn,.avatar-btn,.task-ctl-btn,.task-tool-btn,.play-i
 }
 html.liquid-glass body :is(.btn,.play-icon-btn,.play-pill-btn,.play-ctrl,.play-mode-btn,#playerBar .icon-btn):active:not(:disabled) {
   box-shadow:inset 0 2px 6px var(--shade),inset 0 -1px 1px var(--rim);
+}
+/* Red-marked play/cover-flow controls: only their icon/content shows at rest;
+   a round/pill fill (contour) appears while the pointer is over them. */
+:is(#playView .play-top button, #playView .play-mode-btn, #coverFlow .cover-flow-top button, #coverFlow .cover-flow-nav) {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:is(#playView .play-top button, #playView .play-mode-btn, #coverFlow .cover-flow-top button, #coverFlow .cover-flow-nav):hover:not(:disabled) {
+  background-color: rgba(255,255,255,.14) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+:is(#playView .play-top button, #playView .play-mode-btn, #coverFlow .cover-flow-top button, #coverFlow .cover-flow-nav):active:not(:disabled) {
+  background-color: rgba(255,255,255,.2) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] :is(#coverFlow .cover-flow-top button, #coverFlow .cover-flow-nav):hover:not(:disabled) {
+  background-color: rgba(20,24,40,.12) !important;
+}
+html[data-theme="light"] :is(#coverFlow .cover-flow-top button, #coverFlow .cover-flow-nav):active:not(:disabled) {
+  background-color: rgba(20,24,40,.18) !important;
 }
 #playQueuePanel { transition:transform .24s ease-out,opacity .2s,visibility .24s; }
 #playQueuePanel.hidden { display:flex!important; visibility:hidden; pointer-events:none; transform:translateX(100%); opacity:0; }

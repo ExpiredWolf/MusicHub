@@ -115,24 +115,24 @@
         opacity:0; translate:0 var(--enter-y,10px);
       }
     }
-    #playQualitySelect::picker(select) {
+    select.select::picker(select) {
       opacity:0; translate:0 6px;
       transition:opacity var(--touch),translate var(--glide),display 200ms allow-discrete,overlay 200ms allow-discrete;
     }
-    #playQualitySelect:open::picker(select) { opacity:1; translate:0 0; }
+    select.select:open::picker(select) { opacity:1; translate:0 0; }
     @starting-style {
-      #playQualitySelect:open::picker(select) { opacity:0; translate:0 6px; }
+      select.select:open::picker(select) { opacity:0; translate:0 6px; }
     }
-    #playQualitySelect::picker-icon { transition:rotate var(--glide); }
-    #playQualitySelect:open::picker-icon { rotate:180deg; }
-    #playQualitySelect option { transition:color var(--touch),background-color var(--touch); }
+    select.select::picker-icon { transition:rotate var(--glide); }
+    select.select:open::picker-icon { rotate:180deg; }
+    select.select option { transition:color var(--touch),background-color var(--touch); }
   }
 }
 #motionHint { margin-top:4px; font-size:12px; line-height:1.5; }
 html.motion-off, html.motion-off *, html.motion-off *::before, html.motion-off *::after {
   animation:none!important; transition:none!important; scroll-behavior:auto!important;
 }
-html.motion-off #playQualitySelect::picker-icon, html.motion-off #playQualitySelect::picker(select) {
+html.motion-off select.select::picker-icon, html.motion-off select.select::picker(select) {
   animation:none!important; transition:none!important; scroll-behavior:auto!important;
 }
 @media (prefers-reduced-motion:reduce) {
